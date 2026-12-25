@@ -136,33 +136,6 @@ def test_whisper_samples_the_same_way_every_time(monkeypatch):
     whisper._transcribe("a.wav")
     assert picks[0] == picks[1]
 
-
-# Parakeet and GigaAM stay cached after recognition: diarization does not need them.
-
-def test_the_onnx_model_is_dropped(monkeypatch):
-    from sozvon_engine import asr_onnx
-    monkeypatch.setattr(asr_onnx, "_cache", {"parakeet": object()})
-    asr_onnx.release()
-    assert asr_onnx._cache == {}
-
-
-# The Whisper model stays loaded in mlx-whisper after a call: 1.5 GB that diarization does not need.
-
-def test_the_whisper_model_is_dropped(fake_mlx):
-    holder = sys.modules["mlx_whisper.transcribe"].ModelHolder
-    whisper.release_model()
-    assert holder.model is None and holder.model_path is None
-    assert fake_mlx[-1] == ("clear",)
-
-
-def test_dropping_the_model_without_whisper_loaded_does_nothing(monkeypatch):
-    monkeypatch.delitem(sys.modules, "mlx_whisper.transcribe", raising=False)
-    monkeypatch.delitem(sys.modules, "mlx_whisper", raising=False)
-    before = set(sys.modules)
-    whisper.release_model()
-    assert "mlx_whisper.transcribe" not in set(sys.modules) - before
-
-
 # Whole tracks in memory: one copy, and only while something needs it.
 
 def pcm_wav(path, samples, rate=16000, channels=1):
@@ -226,31 +199,6 @@ def test_the_diarization_pipeline_is_dropped(monkeypatch):
     monkeypatch.setattr(diarize, "release_memory", lambda: freed.append(True))
     diarize.unload()
     assert diarize._pipeline is None and freed == [True]
-
-
-def test_the_track_is_not_held_through_whisper_when_languages_do_not_switch(monkeypatch):
-    import gc
-    import weakref
-    from sozvon_engine import langid
-    from sozvon_engine.pipeline import transcribe
-    held = []
-
-    def load_audio(wav):
-        x = np.zeros(16000, dtype=np.float32)
-        held.append(weakref.ref(x))
-        return x
-
-    def whisper_track(wav, model_path, lang, prompts, log):
-        gc.collect()
-        assert held[-1]() is None, "the decoded track is still alive while Whisper decodes the file again"
-        return []
-    monkeypatch.setattr(langid, "load_audio", load_audio)
-    monkeypatch.setattr(langid, "detect_track", lambda audio, allowed, probs: ("ru", 1.0))
-    monkeypatch.setattr(transcribe, "whisper_track", whisper_track)
-    segs, langs = transcribe.transcribe_tracks(
-        {"mic": "mic.wav"}, data_dir=None, model="turbo", model_path="m", allowed=["ru", "en"], switch=False,
-        prompts=transcribe.Prompts(lambda lang: ("", ""), []), log=lambda *a: None)
-    assert langs == {"mic": "ru"} and len(held) == 1
 
 
 def test_dropping_a_pipeline_that_was_never_loaded_does_not_touch_torch(monkeypatch):

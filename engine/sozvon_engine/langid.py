@@ -1,11 +1,4 @@
-"""Spoken language detection among allowed languages, and language switches mid-speech.
-
-Whisper picks the language once per run. Here:
-- detect_track: track language from the few most speech-heavy 30-second windows,
-  among allowed languages only (ru+en will not be confused with Ukrainian or Bulgarian);
-- relabel: per-segment language detection; if a segment is clearly in another
-  allowed language, it is re-transcribed in that language.
-"""
+"""Detect the spoken language of each track among the allowed languages."""
 from pathlib import Path
 
 import numpy as np
@@ -78,28 +71,3 @@ def detect_track(audio: np.ndarray, allowed, probs_fn) -> tuple:
         for k, v in probs_fn(w).items():
             acc[k] = acc.get(k, 0.0) + v
     return pick(acc, allowed)
-
-
-def relabel(audio: np.ndarray, segs: list, main: str, allowed, probs_fn, retranscribe,
-            min_len: float = 1.2, threshold: float = 0.75) -> tuple:
-    """Re-transcribe segments that are clearly in another allowed language.
-
-    segs: [(start, end, text)]; retranscribe(chunk, lang) -> text.
-    -> (new segments, number of segments switched to another language).
-    """
-    out, changed = [], 0
-    for s, e, t in segs:
-        if e - s < min_len or not allowed or len(allowed) < 2:
-            out.append((s, e, t))
-            continue
-        a, b = max(0, int((s - 0.2) * SR)), min(len(audio), int((e + 0.2) * SR))
-        chunk = audio[a:b]
-        lang, share = pick(probs_fn(chunk), allowed)
-        if lang != main and share >= threshold:
-            text = (retranscribe(chunk, lang) or "").strip()
-            if text:
-                out.append((s, e, text))
-                changed += 1
-                continue
-        out.append((s, e, t))
-    return out, changed

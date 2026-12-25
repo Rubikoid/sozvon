@@ -1,0 +1,135 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		A10000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = A10000000000000000000002;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = ru;
+			knownRegions = (ru, en, Base);
+			mainGroup = A10000000000000000000003;
+			targets = (D10000000000000000000005, C10000000000000000000005, B10000000000000000000005);
+		};
+		A10000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A10000000000000000000006);
+			defaultConfigurationName = Debug;
+		};
+		A10000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				D10000000000000000000007, C10000000000000000000007,
+				C10000000000000000000010, B10000000000000000000007,
+				D10000000000000000000008, C10000000000000000000008, B10000000000000000000008,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000006 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CODE_SIGN_IDENTITY = "-";
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+			};
+			name = Debug;
+		};
+
+		/* The same library and application sources as SwiftPM. Only the entry point differs. */
+		D10000000000000000000005 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D10000000000000000000009;
+			buildPhases = (D1000000000000000000000A);
+			fileSystemSynchronizedGroups = (D10000000000000000000007);
+			name = SozvonCore;
+			productReference = D10000000000000000000008;
+			productType = "com.apple.product-type.library.static";
+		};
+		D10000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = ../../Sources/SozvonCore; sourceTree = "<group>"; };
+		D10000000000000000000008 = {isa = PBXFileReference; explicitFileType = archive.ar; path = libSozvonCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		D10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (D1000000000000000000000D); defaultConfigurationName = Debug; };
+		D1000000000000000000000A = {isa = PBXSourcesBuildPhase; files = (); };
+		D1000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = SozvonCore; }; name = Debug; };
+
+		C10000000000000000000005 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000000000000000000009;
+			buildPhases = (C1000000000000000000000A, C1000000000000000000000B, C1000000000000000000000C);
+			dependencies = (C1000000000000000000000F);
+			fileSystemSynchronizedGroups = (C10000000000000000000007);
+			name = SozvonHost;
+			productReference = C10000000000000000000008;
+			productType = "com.apple.product-type.application";
+		};
+		C10000000000000000000007 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (C10000000000000000000011);
+			path = ../../Sources/Sozvon;
+			sourceTree = "<group>";
+		};
+		C10000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Sozvon.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (C1000000000000000000000D); defaultConfigurationName = Debug; };
+		C1000000000000000000000A = {isa = PBXSourcesBuildPhase; files = (C1000000000000000000000E); };
+		C1000000000000000000000B = {isa = PBXFrameworksBuildPhase; files = (D1000000000000000000000E); };
+		C1000000000000000000000C = {isa = PBXResourcesBuildPhase; files = (); };
+		C1000000000000000000000D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_TESTING_SEARCH_PATHS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleIconFile = AppIcon;
+				INFOPLIST_KEY_LSUIElement = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "$(PLATFORM_DIR)/Developer/Library/Frameworks", "$(PLATFORM_DIR)/Developer/usr/lib");
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.rubikoid.sozvon.hosted;
+				PRODUCT_NAME = Sozvon;
+			};
+			name = Debug;
+		};
+		C1000000000000000000000E = {isa = PBXBuildFile; fileRef = C10000000000000000000010; };
+		C1000000000000000000000F = {isa = PBXTargetDependency; target = D10000000000000000000005; };
+		C10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		C10000000000000000000011 = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (main.swift, Sozvon.entitlements);
+			target = C10000000000000000000005;
+		};
+		D1000000000000000000000E = {isa = PBXBuildFile; fileRef = D10000000000000000000008; };
+
+		B10000000000000000000005 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B10000000000000000000009;
+			buildPhases = (B1000000000000000000000A, B1000000000000000000000B);
+			dependencies = (B1000000000000000000000F);
+			name = SozvonHosted;
+			productReference = B10000000000000000000008;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedUITests.swift; sourceTree = "<group>"; };
+		B10000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = SozvonHosted.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (B1000000000000000000000D); defaultConfigurationName = Debug; };
+		B1000000000000000000000A = {isa = PBXSourcesBuildPhase; files = (B1000000000000000000000E); };
+		B1000000000000000000000B = {isa = PBXFrameworksBuildPhase; files = (); };
+		B1000000000000000000000D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.rubikoid.sozvon.hosted.tests;
+				PRODUCT_NAME = SozvonHosted;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sozvon.app/Contents/MacOS/Sozvon";
+			};
+			name = Debug;
+		};
+		B1000000000000000000000E = {isa = PBXBuildFile; fileRef = B10000000000000000000007; };
+		B1000000000000000000000F = {isa = PBXTargetDependency; target = C10000000000000000000005; };
+	};
+	rootObject = A10000000000000000000001;
+}

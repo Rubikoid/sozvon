@@ -10,16 +10,13 @@ public enum TranscriptFind {
         public let range: Range<String.Index>
     }
 
-    /// The engine's end-of-paragraph mark for a line starred during the recording: not the words of the call.
-    private static let star = " \u{2B50}"
-
     /// Every occurrence, in reading order. Case and diacritics don't count, so "счет" finds "Счёт".
     public static func matches(_ query: String, in lines: [String]) -> [Match] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         var out: [Match] = []
         for (n, line) in lines.enumerated() {
-            let end = line.hasSuffix(star) ? line.index(line.endIndex, offsetBy: -star.count) : line.endIndex
+            let end = line.endIndex
             var from = line.startIndex
             while from < end, let r = line.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: from..<end) {
                 out.append(Match(line: n, range: r))

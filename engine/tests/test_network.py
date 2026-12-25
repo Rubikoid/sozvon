@@ -14,12 +14,16 @@ from sozvon_engine import runtime
 ENGINE = Path(__file__).resolve().parent.parent
 NETWORK_KEYS = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HF_ENDPOINT", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
                 "UV_DEFAULT_INDEX", "UV_PYTHON", "UV_PYTHON_INSTALL_MIRROR", "PIP_INDEX_URL",
-                "SOZVON_SYSTEM_CERTS", "HF_HUB_OFFLINE")
+                "SOZVON_SYSTEM_CERTS", "HF_HUB_OFFLINE", "HF_HUB_CACHE")
 
 
 @pytest.fixture(autouse=True)
 def clean_network_env(monkeypatch):
     for k in NETWORK_KEYS:
+        # Runtime uses os.environ directly. Track initially absent keys as well
+        # so those assignments cannot leak to another test.
+        if k not in os.environ:
+            monkeypatch.setenv(k, "")
         monkeypatch.delenv(k, raising=False)
 
 

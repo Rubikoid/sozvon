@@ -1,8 +1,4 @@
-# Quality check on real speech: the slow end to end tests (engine/tests/test_e2e.py) run a synthesized call through
-# the real Whisper `small` model and pyannote diarization. Invariants only, no word error rate gate: the number of
-# speakers, key words present, no echo of the other side attributed to me.
-# Nightly and by hand, never on push or pull request. A red run only reports: nothing requires it, nothing is
-# deployed from it. No secrets: models come from public Hugging Face and GitHub release downloads.
+# Run both local models through the packaged app on synthetic calls.
 name: Quality
 
 on:
@@ -19,15 +15,15 @@ concurrency:
 
 jobs:
   e2e:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
-    env:
-      SOZVON_TEST_MODEL: small
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Select Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - name: Test data folder
         run: |
-          # Holds the models; its .venv is a link to engine/.venv (see "Models" below). Never a real app folder.
+          echo "QUALITY_DIR=$(mktemp -d /private/tmp/sozvon-quality.XXXXXX)/results" >> "$GITHUB_ENV"
           echo "SOZVON_TEST_ENGINE=$RUNNER_TEMP/sozvon-data" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - name: Engine environment
@@ -35,10 +31,6 @@ jobs:
         run: |
           uv sync --frozen
           ln -sf "$(.venv/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" .venv/bin/ffmpeg
-      - name: Speech voices
-        run: |
-          # The test speaks Russian (Milena) and English (Samantha) with `say`.
-          say -v '?' | grep -E '^(Milena|Samantha) ' || { echo "::error::say voices Milena and Samantha are missing on this runner"; exit 1; }
       - name: Models cache
         id: models-cache
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
@@ -51,11 +43,12 @@ jobs:
       - name: Models
         working-directory: engine
         run: |
-          # Whisper small and the pyannote archive, same code as the app installer. Cached files are not downloaded again.
           mkdir -p "$SOZVON_TEST_ENGINE"
           ln -sfn "$PWD/.venv" "$SOZVON_TEST_ENGINE/.venv"
-          SOZVON_MODEL=small PYTHONWARNINGS=ignore .venv/bin/python install.py "$SOZVON_TEST_ENGINE"
-          test ! -e "$SOZVON_TEST_ENGINE/.no-diarization" || { echo "::error::diarization models did not install"; exit 1; }
+          for model in large-v3 gigaam-v4; do
+            SOZVON_MODEL="$model" .venv/bin/python install.py "$SOZVON_TEST_ENGINE"
+            test ! -e "$SOZVON_TEST_ENGINE/.no-diarization"
+          done
       # Saved before the tests, so a failing test does not make the next night download everything again.
       - name: Save models cache
         if: steps.models-cache.outputs.cache-hit != 'true'
@@ -65,17 +58,14 @@ jobs:
             ${{ env.SOZVON_TEST_ENGINE }}/models
             ${{ env.SOZVON_TEST_ENGINE }}/hf-cache
           key: ${{ steps.models-cache.outputs.cache-primary-key }}
-      - name: Slow end to end tests
-        working-directory: engine
-        # test_language_switch_mid_speech is tuned for turbo: small does not detect the English phrase at all.
-        run: >-
-          uv run --frozen pytest -q -m slow tests/test_e2e.py
-          --deselect tests/test_e2e.py::test_language_switch_mid_speech
-          --basetemp="$RUNNER_TEMP/quality-out"
+      - name: Score packaged app
+        run: |
+          SIGN_ID=- ./build.sh
+          engine/.venv/bin/python tools/call-quality/run_candidate.py build/Sozvon.app "$SOZVON_TEST_ENGINE" "$QUALITY_DIR" 1
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: quality-transcripts
           # Synthesized speech only, no real call data.
-          path: ${{ runner.temp }}/quality-out
+          path: ${{ env.QUALITY_DIR }}/**/run.log
           retention-days: 7

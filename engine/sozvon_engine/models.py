@@ -11,30 +11,20 @@ from . import paths
 MANIFEST_FILE = paths.CODE_DIR / "models.json"
 MANIFEST = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
 MODELS: dict = MANIFEST["models"]
-VAD: dict = MANIFEST["vad"]
 COMPLETE = ".complete"
-DEFAULT_MODEL = "turbo"
+DEFAULT_MODEL = "large-v3"
 
 
 def kind(name: str) -> str | None:
     return MODELS.get(name, {}).get("kind")
 
 
-def is_onnx(name: str) -> bool:
-    return kind(name) == "onnx"
-
-
-def whisper_models() -> dict:
-    """{short name: manifest entry} for Whisper models only."""
-    return {k: v for k, v in MODELS.items() if v["kind"] == "whisper"}
-
-
 def model_dir(data_dir, name: str) -> Path:
     return Path(data_dir) / "models" / MODELS[name]["dir"]
 
 
-def vad_dir(data_dir) -> Path:
-    return Path(data_dir) / "models" / VAD["dir"]
+def vad_dir(data_dir, entry: dict) -> Path:
+    return Path(data_dir) / "models" / entry["dir"]
 
 
 def files_present(d: Path, files) -> bool:
@@ -49,8 +39,9 @@ def is_complete(d: Path, files) -> bool:
 def is_downloaded(data_dir, name: str) -> bool:
     m = MODELS[name]
     ok = is_complete(model_dir(data_dir, name), m["files"])
-    if m["kind"] == "onnx":
-        ok = ok and is_complete(vad_dir(data_dir), VAD["files"])
+    if "vad" in m:
+        vad = m["vad"]
+        ok = ok and is_complete(vad_dir(data_dir, vad), vad["files"])
     return ok
 
 

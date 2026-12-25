@@ -1,5 +1,5 @@
 // Extra design-kit pieces for the floating capsule and the small windows: capsule drawing, and the native
-// form sheet, suggestion buttons and color dots of CallInfo, Projects and the transcript sheets.
+// form sheet and project color dots.
 
 import AppKit
 import SozvonCore
@@ -40,25 +40,6 @@ extension SZ {
 }
 
 // MARK: - Capsule pieces
-
-/// `.wave`: 3pt bars, 2.5 gap, 22 high; me in the accent color, them in coral.
-struct SZWWave: View {
-    struct Bar: Equatable { var value: CGFloat; var them: Bool }
-    let bars: [Bar]
-    var height: CGFloat = 22
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 2.5) {
-            ForEach(Array(bars.enumerated()), id: \.offset) { _, b in
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(b.them ? SZ.coral : Color.accentColor)
-                    .frame(width: 3, height: max(3, height * b.value))
-            }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
-    }
-}
 
 /// Both sides toward each other: my voice in blue runs from the left to the middle, theirs in coral from the
 /// right to the middle; the newest bars meet in the middle.
@@ -166,31 +147,6 @@ enum SZWDot {
     }
 }
 
-// MARK: - Suggestions
-
-/// A suggested name as a small capsule bordered button; `on` (already picked) shows a checkmark.
-struct SZWSuggestion: View {
-    let title: String
-    var on = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            if on {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .tint(on ? .accentColor : nil)
-        .fixedSize()
-        .accessibilityAddTraits(on ? [.isSelected] : [])
-    }
-}
-
 /// A native sheet: an optional heading, a grouped `Form` and the buttons at the bottom trailing edge, like the
 /// sheets of System Settings. `leading` holds a quieter button on the left (macOS puts alternate actions there).
 struct SZWFormSheet<Content: View, Actions: View, Leading: View>: View {
@@ -283,35 +239,5 @@ private struct SZWFormHeight: ViewModifier {
         } else {
             content.fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-// MARK: - Languages popup
-
-/// A system menu button with checkmarked languages: pick several, or "Detect automatically" (an empty list).
-struct SZWLanguagesPopup: View {
-    let title: String
-    @Binding var selection: [SpeechLanguage]
-
-    private func binding(_ lang: SpeechLanguage) -> Binding<Bool> {
-        Binding(get: { lang == .auto ? selection.isEmpty : selection.contains(lang) },
-                set: { _ in selection = SpeechLanguage.toggling(lang, in: selection) })
-    }
-
-    /// "Русский + English", the same summary as in Settings.
-    private var summary: String { SpeechLanguage.summary(selection) }
-
-    var body: some View {
-        Menu(summary) {
-            ForEach(SpeechLanguage.real) { lang in
-                Toggle(lang.title, isOn: binding(lang))
-            }
-            Divider()
-            Toggle(SpeechLanguage.auto.title, isOn: binding(.auto))
-        }
-        .menuStyle(.button)
-        .fixedSize()
-        .accessibilityLabel(title)
-        .accessibilityValue(summary)
     }
 }

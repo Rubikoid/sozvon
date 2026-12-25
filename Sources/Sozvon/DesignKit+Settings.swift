@@ -1,4 +1,4 @@
-// Small helpers for the Settings window's grouped forms: a status label, an icon button, section footers.
+// Small helpers for the Settings window's grouped forms: a status label and section footers.
 // Everything else there is plain SwiftUI form controls.
 
 import AppKit
@@ -20,30 +20,6 @@ struct SZSettingsStatus: View {
         }
         .fixedSize()
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Buttons
-
-/// A borderless symbol button inside a row (show password, copy), with a tooltip and a VoiceOver label.
-struct SZSmallIconButton: View {
-    let symbol: String
-    let label: String
-    let action: () -> Void
-
-    init(_ symbol: String, label: String, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.label = label
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).frame(width: 18)
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(label)
-        .help(label)
     }
 }
 
@@ -76,31 +52,3 @@ struct SettingsWarning: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-
-/// A caution in a section footer (what a sharing toggle means): secondary text led by a small triangle.
-struct SettingsCaution: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Label {
-            Text(text).fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "exclamationmark.triangle")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: - Preview switches
-
-#if SOZVON_PREVIEW
-/// Screenshot-only states of the Settings window, set by PreviewDriver flags.
-@MainActor
-enum SettingsPreview {
-    /// `--engine-error`: the MCP server does not answer and has a failure line (SettingsEngineError board).
-    static var engineError = false
-    /// `--tall`: no height cap, so a whole pane fits in one snapshot.
-    static var tall = false
-}
-#endif

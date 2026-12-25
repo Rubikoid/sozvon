@@ -31,7 +31,7 @@ public enum ProcessRunner {
     /// Failed to start: the reason goes to the log and to `onLine`, `done(-1)` is called, and the result is nil.
     @discardableResult
     public static func run(_ exe: URL, _ args: [String], environment: [String: String],
-                           currentDirectory: URL? = nil, log: URL? = nil, appendLog: Bool = false,
+                           input: URL? = nil, currentDirectory: URL? = nil, log: URL? = nil, appendLog: Bool = false,
                            onLine: LineHandler? = nil, done: @escaping DoneHandler) -> RunningProcess? {
         let logFD: Int32 = log.map {
             open($0.path, O_WRONLY | O_CREAT | O_CLOEXEC | (appendLog ? O_APPEND : O_TRUNC), 0o644)
@@ -59,7 +59,7 @@ public enum ProcessRunner {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 0, input?.path ?? "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_adddup2(&actions, writeFD, 1)
         posix_spawn_file_actions_adddup2(&actions, writeFD, 2)
         if let currentDirectory { posix_spawn_file_actions_addchdir_np(&actions, currentDirectory.path) }
@@ -139,20 +139,5 @@ public enum ProcessRunner {
             run(exe, args, environment: environment, currentDirectory: currentDirectory, log: log,
                 appendLog: appendLog, onLine: onLine) { cont.resume(returning: $0) }
         }
-    }
-
-    /// A short command that waits and returns the full output (assistant CLIs). Not for the main thread.
-    public static func capture(_ exe: String, _ args: [String], environment: [String: String]) -> (Int32, String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = args
-        p.environment = environment
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = out
-        do { try p.run() } catch { return (-1, error.localizedDescription) }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 }

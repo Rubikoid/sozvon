@@ -1,7 +1,3 @@
-// "What was the call about?" filled from the calendar: the meeting at the time of the recording gives the topic,
-// the participants and, when it matches one, the project (CalendarMatch). Calendar access is asked the first
-// time the form opens after a recording; nothing leaves the Mac.
-
 import EventKit
 import Foundation
 import SozvonCore
@@ -28,12 +24,6 @@ enum CalendarPrefill {
         case .notDetermined: return (try? await store.requestFullAccessToEvents()) ?? false
         default: return false
         }
-    }
-
-    /// The form for a recording that started at `startedAt`, with what the calendar knows.
-    static func fill(_ info: CallInfo, startedAt: Date) async -> CallInfo {
-        guard enabled, await requestAccess(), let e = event(at: startedAt) else { return info }
-        return CalendarMatch.fill(info, from: e, projects: Project.all())
     }
 
     /// The meeting at the time of a recording, if the calendar may be read (asks for access the first time).

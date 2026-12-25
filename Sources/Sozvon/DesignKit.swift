@@ -7,6 +7,7 @@
 // radius of B / 2.
 
 import AppKit
+import SozvonCore
 import SwiftUI
 
 // MARK: - Colors
@@ -45,6 +46,8 @@ enum SZ {
     static let green = dynamic(0x2db24fff, 0x34d15bff, name: "green")            // --green
     static let orange = dynamic(0xe8780fff, 0xff9f3aff, name: "orange")          // --orange
     static let red = dynamic(0xff383cff, 0xff4a4eff, name: "red")                // --red
+    static let voiceDelete = dynamic(0xb32224ff, 0xff948bff, name: "voiceDelete")
+    static let voiceDeleteFill = dynamic(0xbd2729ff, 0xbf292dff, name: "voiceDeleteFill")
     static let coral = dynamic(0xe8555dff, 0xff7a81ff, name: "coral")            // --coral (Calls/Capsule)
     static let yellow = dynamic(0xf5b800ff, 0xffd60aff, name: "yellow")          // --yellow
     static let starRow = dynamic(0xf5b80014, 0xffd60a14, name: "starRow")        // --star-row
@@ -66,9 +69,55 @@ enum SZ {
     static let projectPalette = [projectBlue, projectPurple, projectPink, projectOrange,
                                  projectTeal, projectIndigo, projectGreen, projectBrown]
 
+    static let speakerMe = dynamic(0x0758bbff, 0x70b3ffff, name: "speakerMe")
+    // Order is part of the name-to-color mapping. These are text colors, not project dots.
+    static let speakerPalette = [
+        dynamic(0xa33162ff, 0xff90bbff, name: "speaker0"),
+        dynamic(0x804f00ff, 0xf2c05bff, name: "speaker1"),
+        dynamic(0x7142a1ff, 0xc49bfaff, name: "speaker2"),
+        dynamic(0x006837ff, 0x65d996ff, name: "speaker3"),
+        dynamic(0x534abdff, 0xa6a4ffff, name: "speaker4"),
+        dynamic(0x944407ff, 0xffb568ff, name: "speaker5"),
+        dynamic(0x00617aff, 0x52c9e8ff, name: "speaker6"),
+        dynamic(0xa33637ff, 0xff918bff, name: "speaker7"),
+        dynamic(0x3a651dff, 0xa5d873ff, name: "speaker8"),
+        dynamic(0x8a3485ff, 0xe993eaff, name: "speaker9"),
+        dynamic(0x00665cff, 0x54d5b9ff, name: "speaker10"),
+        dynamic(0x655e0bff, 0xd9d568ff, name: "speaker11"),
+    ]
+
     // Radii (tokens.json radius-*).
     static let radiusControl: CGFloat = 7   // edit fields, transcript row highlights
     static let radiusBanner: CGFloat = 10   // .banner
+}
+
+extension TranscriptSpeaker {
+    var color: Color {
+        let palette = SZ.speakerPalette
+        switch kind {
+        case .me: return SZ.speakerMe
+        case .numbered(let number): return palette[(number - 1) % palette.count]
+        case .confirmed, .automatic, .unresolved:
+            // FNV-1a, not Swift's per-process randomized hashValue.
+            let key = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .lowercased().precomposedStringWithCanonicalMapping
+            let hash = key.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+            return palette[Int(hash % UInt64(palette.count))]
+        }
+    }
+
+    var recognitionTip: String {
+        var details = [name]
+        switch kind {
+        case .me, .unresolved: return name
+        case .confirmed: details.append(L("Имя подтверждено вручную"))
+        case .automatic: details.append(L("Имя определено автоматически, не подтверждено"))
+        case .numbered: break
+        }
+        if hasSuggestions { details.append(L("Есть подсказки в меню «Уточнить, кто это»")) }
+        details.append(hasSample ? L("Голос сохранён") : L("Образец голоса не сохранён"))
+        return details.joined(separator: "\n")
+    }
 }
 
 // MARK: - Elevation

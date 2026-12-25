@@ -2,7 +2,6 @@
 // The menu is built on open (menuNeedsUpdate); once a second only the timer line changes.
 
 import AppKit
-import ServiceManagement
 import SozvonCore
 
 /// Menu item with a closure instead of a selector.
@@ -25,16 +24,13 @@ final class ActionMenuItem: NSMenuItem {
 @MainActor
 struct MenuActions {
     var toggleRecording: () -> Void
-    var editInfo: () -> Void
     var mark: () -> Void
     var showSetup: () -> Void
-    var openLast: () -> Void
-    var redoLast: () -> Void
     var showCalls: () -> Void
     var showProjects: () -> Void
+    var showCommitments: () -> Void
     var showSettings: () -> Void
     var togglePanel: () -> Void
-    var openUpdate: () -> Void
     /// Open "What was the call about?" for the oldest call waiting for its description.
     var describePending: () -> Void
     var quit: () -> Void
@@ -45,17 +41,11 @@ struct MenuActions {
 struct MenuSnapshot {
     var recording: RecordingState
     var processing: Bool
-    var engineUpdating: Bool
-    var engine: EngineState
-    /// A new version found and not installed yet.
-    var update: String?
-    var hasLastTranscript: Bool
-    var canRedoLast: Bool
+    var engineReady: Bool
     var panelEnabled: Bool
     /// Calls waiting for their description ("Later").
     var pendingInfo: Int = 0
-    /// The setup assistant was finished (until then the menu offers only it, updates and Quit).
-    var setupDone = true
+
 }
 
 @MainActor
@@ -101,11 +91,10 @@ final class MenuController: NSObject, NSMenuDelegate {
     }
 
     private func status(_ s: MenuSnapshot) -> String {
-        if s.engineUpdating { return L("Обновляю движок…") }
         if s.recording.isRecording { return L("Идёт запись %@", s.recording.session?.elapsed() ?? "") }
         if s.recording.isStarting { return L("Начинаю запись…") }
         if s.recording.isStopping { return L("Сохраняю запись…") }
-        if !s.engine.isUsable { return L("Нужна настройка") }
+        if !s.engineReady { return L("Нужна настройка") }
         if s.processing { return L("Расшифровка…") }
         return L("Готов к записи")
     }
@@ -131,47 +120,28 @@ final class MenuController: NSObject, NSMenuDelegate {
         let h = NSMenuItem.sectionHeader(title: "Sozvon · " + status(s))
         menu.addItem(h)
         header = h
-        if let update = s.update {
-            add(L("Доступна версия %@…", update), "arrow.down.circle.fill", tint: .systemBlue, actions.openUpdate)
-            menu.addItem(.separator())
-        }
-        if !s.setupDone && !s.recording.isCapturing {
-            add(L("Завершить настройку…"), "arrow.down.circle.dotted", actions.showSetup)
-            menu.addItem(.separator())
-            add(L("Выйти из Sozvon"), "rectangle.portrait.and.arrow.right", key: "q", actions.quit)
-            return
-        }
         if s.recording.isRecording {
-            // Stop is always available, even if the engine "went missing" (model changed mid-recording).
-            add(L("Остановить и расшифровать"), "stop.circle.fill", key: "r", tint: .systemRed, actions.toggleRecording)
+            add(L("Остановить запись"), "stop.circle.fill", key: "r", tint: .systemRed, actions.toggleRecording)
             add(L("Отметить важное"), "star", actions.mark)
-            if let i = menu.items.last {
-                // Shown as ⌃⌥I: the shortcut itself is global (HotKey), the menu only displays it.
-                i.keyEquivalent = "i"
-                i.keyEquivalentModifierMask = [.control, .option]
+            if let mark = menu.items.last {
+                mark.keyEquivalent = "i"
+                mark.keyEquivalentModifierMask = [.control, .option]
             }
-            add(L("Проект и собеседники…"), "person.2.badge.plus", actions.editInfo)
-        } else if !s.engine.isUsable {
-            add(L("Завершить настройку…"), "arrow.down.circle.dotted", actions.showSetup)
-        } else if !s.recording.isCapturing && !s.recording.isStarting {
+        } else if s.recording.isStarting {
+            add(L("Отменить запуск"), "stop.circle", key: "r", actions.toggleRecording)
+        } else if s.recording.canBegin {
             add(L("Начать запись"), "record.circle", key: "r", tint: .systemRed, actions.toggleRecording)
         }
+        if !s.engineReady { add(L("Завершить настройку…"), "arrow.down.circle.dotted", actions.showSetup) }
         menu.addItem(.separator())
-        // Not while recording: the prompt window is busy with "Project and Participants".
-        if s.pendingInfo > 0 && !s.recording.isCapturing && !s.recording.isStarting {
+        if s.pendingInfo > 0, !s.recording.isCapturing, !s.recording.isStarting {
             add(L("Ждут описания: %@", s.pendingInfo), "text.bubble", actions.describePending)
         }
-        if s.hasLastTranscript { add(L("Последняя расшифровка"), "doc.text.magnifyingglass", actions.openLast) }
-        if s.canRedoLast { add(L("Расшифровать заново…"), "arrow.counterclockwise", actions.redoLast) }
         add(L("Звонки…"), "list.bullet.rectangle", key: "l", actions.showCalls)
         add(L("Проекты…"), "folder.badge.person.crop", actions.showProjects)
+        add(L("Обязательства"), "checklist", actions.showCommitments)
         menu.addItem(.separator())
         add(L("Плавающая панель"), "pip", on: s.panelEnabled, actions.togglePanel)
-        add(L("Открывать при входе"), "power", on: SMAppService.mainApp.status == .enabled) {
-            let a = SMAppService.mainApp
-            if a.status == .enabled { try? a.unregister() } else { try? a.register() }
-        }
-        // Settings and Quit together, below the toggles (Capsule design, status menu).
         menu.addItem(.separator())
         add(L("Настройки…"), "gearshape", key: ",", actions.showSettings)
         add(L("Выйти из Sozvon"), "rectangle.portrait.and.arrow.right", key: "q", actions.quit)
@@ -190,7 +160,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     }
 
     /// Main menu (visible while a window is open): without Edit, ⌘C/⌘V/⌘Z don't work in text fields.
-    static func installMainMenu(settings: @escaping () -> Void, calls: @escaping () -> Void, quit: @escaping () -> Void) {
+    static func installMainMenu(settings: (() -> Void)? = nil, calls: @escaping () -> Void, quit: @escaping () -> Void) {
         let main = NSMenu()
         func sub(_ title: String, _ items: [NSMenuItem]) {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -204,15 +174,18 @@ final class MenuController: NSObject, NSMenuDelegate {
             i.keyEquivalentModifierMask = mods
             return i
         }
-        sub("Sozvon", [
+        var app = [
             it(L("О программе Sozvon"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
-            .separator(),
-            ActionMenuItem(L("Настройки…"), key: ",", handler: settings),
+            NSMenuItem.separator(),
+        ]
+        if let settings { app.append(ActionMenuItem(L("Настройки…"), key: ",", handler: settings)) }
+        app += [
             ActionMenuItem(L("Звонки…"), key: "l", handler: calls),
             .separator(),
             it(L("Скрыть Sozvon"), #selector(NSApplication.hide(_:)), "h"),
             ActionMenuItem(L("Выйти из Sozvon"), key: "q", handler: quit),
-        ])
+        ]
+        sub("Sozvon", app)
         sub(L("Правка"), [
             it(L("Отменить"), Selector(("undo:")), "z"),
             it(L("Повторить"), Selector(("redo:")), "z", [.command, .shift]),

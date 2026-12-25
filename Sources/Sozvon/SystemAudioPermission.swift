@@ -26,9 +26,6 @@ enum SystemAudioPermission {
     }()
 
     static var status: Status {
-        #if SOZVON_PREVIEW
-        if let s = previewStatus { return s }
-        #endif
         guard let preflight else { return .unknown }
         return status(preflight: preflight("kTCCServiceAudioCapture" as CFString, nil))
     }
@@ -41,67 +38,26 @@ enum SystemAudioPermission {
         }
     }
 
-    /// Start a process tap for half a second and throw the audio away: the first time, this is what makes
-    /// macOS show its prompt. Already decided: nothing visible happens. Returns the status afterwards.
-    static func request() async -> Status {
-        let sink = AudioSink.discarding()
-        if let tap = try? SystemTap(sink: sink) {
-            try? await Task.sleep(for: .milliseconds(500))
-            tap.stop()
-        }
-        _ = sink.finish()
-        return status
-    }
-
-    #if SOZVON_PREVIEW
-    /// Screenshot states (`--setup-state denied`).
-    static var previewStatus: Status?
-    #endif
 }
 
-/// The three permissions a recording needs, for the setup assistant and Settings: the microphone (your voice),
-/// screen recording (ScreenCaptureKit, which captures the microphone) and system audio recording (the process
-/// tap, the other side of the call). Refreshed by the screens while they are visible.
+/// The permissions for the two independent audio sources, refreshed by Setup and Settings.
 @MainActor
 final class RecordingPermissions: ObservableObject {
     @Published private(set) var mic = Permissions.mic
-    @Published private(set) var screen = Permissions.screen
-    @Published private(set) var systemAudio = RecordingPermissions.effectiveStatus
-    /// The system audio check is running (its prompt may be on screen).
+    @Published private(set) var systemAudio = SystemAudioPermission.status
     @Published private(set) var checkingSystemAudio = false
-    /// The check ran in this window, yet the state still reads as unknown (this macOS doesn't tell):
-    /// System Settings is the only place to look.
     @Published private(set) var systemAudioAsked = false
+    @Published private(set) var systemAudioError: String?
 
-    /// What a recording can't start without. System audio is optional (FaceTime only).
-    var requiredGranted: Bool { mic && screen }
-
-    /// The test recording heard the other side through a process tap: proof this macOS doesn't give otherwise.
-    static let heardKey = "systemAudioHeard"
-    private static var effectiveStatus: SystemAudioPermission.Status {
-        let s = SystemAudioPermission.status
-        return s == .unknown && UserDefaults.standard.bool(forKey: heardKey) ? .granted : s
-    }
-
-    /// The test recording ran: with a tap it asked macOS (its prompt, the first time), and a signal through it
-    /// proves the permission. No signal proves nothing (the prompt may still have been up, the Mac muted).
-    func noteTestRecording(tapStarted: Bool, heard: Bool) {
-        if tapStarted { systemAudioAsked = true }
-        if heard { UserDefaults.standard.set(true, forKey: Self.heardKey) }
-        refresh()
-    }
+    var canCheck: Bool { mic && systemAudio != .denied }
 
     func refresh() {
-        #if SOZVON_PREVIEW
-        if SystemAudioPermission.previewStatus == .denied {
-            mic = false; screen = false; systemAudio = .denied
-            return
-        }
-        #endif
         if mic != Permissions.mic { mic = Permissions.mic }
-        if screen != Permissions.screen { screen = Permissions.screen }
-        // While the prompt is up, the state is still undecided: keep it.
-        if !checkingSystemAudio, systemAudio != Self.effectiveStatus { systemAudio = Self.effectiveStatus }
+        let status = SystemAudioPermission.status
+        if !checkingSystemAudio, systemAudio != status {
+            systemAudio = status
+            systemAudioError = nil
+        }
     }
 
     func requestMic() async {
@@ -109,22 +65,27 @@ final class RecordingPermissions: ObservableObject {
         refresh()
     }
 
-    func requestScreen() {
-        Permissions.requestScreen()
-        refresh()
-    }
-
-    /// Never asked: a short tap brings up the prompt. Denied, or asked and still unknown: the switch is in
-    /// System Settings, under "System Audio Recording Only".
     func requestSystemAudio() async {
-        guard systemAudio == .unknown, !systemAudioAsked else {
+        refresh()
+        guard !checkingSystemAudio else { return }
+        guard systemAudio != .denied, !systemAudioAsked else {
             Permissions.openPane("Privacy_ScreenCapture")
             return
         }
         checkingSystemAudio = true
-        systemAudio = await SystemAudioPermission.request()
-        checkingSystemAudio = false
-        systemAudioAsked = true
+        systemAudioError = nil
+        defer {
+            checkingSystemAudio = false
+            refresh()
+        }
+        do {
+            try await Recorder.requestSystemAudio()
+            systemAudioAsked = true
+        } catch {
+            let failure = Recorder.Failure.open(.system, error)
+            RecorderLog.write("system audio permission: \(failure.localizedDescription)")
+            systemAudioError = failure.localizedDescription
+        }
     }
 }
 
@@ -132,6 +93,7 @@ final class RecordingPermissions: ObservableObject {
 @MainActor
 enum SystemAudioCopy {
     static func detail(_ p: RecordingPermissions) -> String {
+        if let error = p.systemAudioError { return error }
         switch p.systemAudio {
         case .denied:
             return L("Включи Sozvon в разделе «Только запись системного аудио»")

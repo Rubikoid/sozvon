@@ -2,7 +2,6 @@
 // Stop, capture failure and app quit all finalize the files through one and the same task.
 
 import AppKit
-import AVFoundation
 import SozvonCore
 
 @MainActor
@@ -14,86 +13,76 @@ final class RecordingController {
     private let panel: PanelModel
     private var levelTimer: Timer?
     private var monitor = SignalMonitor()
-    /// "Important" presses during this recording (wall clock, seconds since 1970).
+    /// "Important" presses on the same host clock as the audio samples.
     private var marks: [Double] = []
-    /// The start in progress (permissions, then the capture), for a quit that comes meanwhile.
+    /// The start in progress (permissions, then capture), cancellable from Stop or Quit.
     private var startTask: Task<Void, Never>?
+    private var cancelStartTask: Task<Void, Never>?
     private var micWatch = SilenceWatch()
     private var systemWatch = SilenceWatch(patient: true)
     private var quietWatch = QuietMicWatch()
     private var zeroWatch = ZeroWatch()
+    private var missingSources: Set<AudioSource> = []
+    private var reportedUnavailable: Set<AudioSource> = []
     private var startedAt = Date()
 
     /// State changed: redraw the menu and panel.
     var onChange: () -> Void = {}
-    /// Recording written to disk: ask "what was the call about" and transcribe.
     var onSaved: (RecordingSession) -> Void = { _ in }
-    /// Answers for a new recording (last project, languages from settings).
-    var initialInfo: () -> CallInfo = { CallInfo() }
+    var onLibrarySaveFailure: (URL, Error) -> Void = { _, _ in }
+    private let library: CallLibrary
 
-    init(panel: PanelModel) {
+    init(library: CallLibrary, panel: PanelModel) {
+        self.library = library
         self.panel = panel
-        recorder.onError = { [weak self] message in self?.captureFailed(message) }
+        recorder.onSourceIssue = { [weak self] source, error in
+            self?.reportedUnavailable.insert(source)
+            let title = source == .mic ? L("Микрофон недоступен") : L("Системный звук недоступен")
+            let action: NotifyAction
+            if case .permission(.system) = error as? Recorder.Failure { action = .systemAudioPermission }
+            else { action = .openSoundSettings }
+            notify(title, error.localizedDescription, action: action)
+        }
     }
 
     // MARK: Transitions
 
     func toggle() {
-        state.isRecording ? stop() : start()
+        state.isCapturing || state.isStarting ? stop() : start()
     }
 
-    /// Setup is finished (AppDelegate.requireSetup, which brings the assistant back otherwise).
-    var canStart: () -> Bool = { true }
-
     func start() {
-        guard state.canBegin, canStart() else { return }  // a double click doesn't start two recordings
-        // A new folder of our own right away: never overwrite or
-        // delete someone else's (a recording in the same minute).
-        let dir: URL
+        guard state.canBegin else { return }
+        let capture: CallLibrary.Capture
         do {
-            dir = try CallFolder.create(in: Paths.calls)
+            capture = try library.makeCapture()
         } catch {
-            showFailure(started: false, error.localizedDescription)
+            showStartFailure(error)
             return
         }
-        guard machine.begin(dir) else { CallFolder.discardIfUnused(dir); return }
+        let dir = capture.directory
+        guard machine.begin(dir) else { _ = rmdir(dir.path); return }
         onChange()
         startTask = Task {
-            guard await checkPermissions() else {
-                CallFolder.discardIfUnused(dir)
-                machine.startFailed()
-                onChange()
-                return
-            }
             do {
-                let capture: Recorder.SystemCapture
-                // Someone else's voice is saved: the other side's track also goes to the live match.
-                let live = LiveVoices.useful
-                do {
-                    capture = try await recorder.start(into: dir, live: live)
-                } catch where !Recorder.isTimeout(error) {
-                    // Right after the permissions are granted the first start can fail ("Stream failed to
-                    // start microphone") and the next one works: try once more before saying so. A start
-                    // that ran out of time is not retried: that would be another 10 seconds into the call.
-                    RecorderLog.write("start failed (\(error.localizedDescription)), trying once more")
-                    try await Task.sleep(for: .seconds(1))
-                    capture = try await recorder.start(into: dir, live: live)
-                }
-                machine.started(RecordingSession(dir: dir, startedAt: Date(), info: initialInfo()))
-                if live { LiveVoices.shared.start(dir) }
+                try await recorder.start(into: dir)
+                guard !Task.isCancelled else { return }
+                startTask = nil
+                machine.started(RecordingSession(capture: capture, startedAt: Date()))
                 remindConsentIfChosen()
                 marks = []
                 panel.marks = 0
                 startLevelTimer()
                 Sounds.play(.start)
                 onChange()
-                if capture == .screenCapture { explainSystemAudioFallback() }
             } catch {
+                guard !Task.isCancelled else { return }
+                startTask = nil
                 // Failed to start: don't leave our empty folder behind, it would look like a recording in "Calls".
-                CallFolder.discardIfUnused(dir)
+                _ = rmdir(dir.path)
                 machine.startFailed()
                 onChange()
-                showFailure(started: false, error.localizedDescription)
+                showStartFailure(error)
             }
         }
     }
@@ -111,146 +100,117 @@ final class RecordingController {
         }
     }
 
-    /// The other side's track has sound right now (above room noise, from a live stream).
-    var otherSideAudible: Bool {
-        let m = recorder.meters.system
-        guard let at = m.lastBufferAt, Date().timeIntervalSince(at) < 2, !m.zero else { return false }
-        return m.level > 0.15
-    }
-
-    /// "Stop": finalize the files, then the call prompt.
     func stop() {
-        guard let stopped = beginStop() else { return }
+        if state.isStarting { _ = cancelStart(); return }
+        guard beginStop(announce: true) != nil else { return }
         Sounds.play(.stop)
-        Task {
-            await stopped.finalize.value
-            onSaved(stopped.session)
-        }
     }
 
     /// "Important": remember this moment; the transcript highlights it and the summary says what was said.
     func mark() {
         guard state.isRecording else { return }
-        let now = Date().timeIntervalSince1970
+        let now = CaptureClock.now
         if let last = marks.last, now - last < CallMarks.minGap { return }
         marks.append(now)
         panel.marked()
         Sounds.play(.mark)
     }
 
-    /// Change the call details during recording ("Project and Participants").
-    func updateInfo(_ info: CallInfo) {
-        machine.updateInfo(info)
-    }
-
-    /// Call prompt closed: the panel no longer shows "Recorded".
     func dismissSaved(_ dir: URL) {
         if machine.dismissSaved(dir) { onChange() }
     }
 
-    /// App quit: the task to wait for (recording starting, running or finalizing), otherwise nil.
-    /// A start in progress is waited for (it ends within Recorder.startTimeout) and then stopped: quitting
-    /// past it would leave its ScreenCaptureKit stream, and the microphone, open.
+    /// App quit waits for a running recording to finalize, not for an unanswered permission prompt.
     func finalizeForTermination() -> Task<Void, Never>? {
         if let t = state.finalizeTask { return t }
-        if state.isStarting, let start = startTask {
-            return Task { @MainActor in
-                await start.value
-                await self.beginStop()?.finalize.value
-            }
+        if state.isStarting { return cancelStart() }
+        return beginStop(announce: false)
+    }
+
+    private func cancelStart() -> Task<Void, Never>? {
+        if let cancelStartTask { return cancelStartTask }
+        guard case .starting(let dir) = state else { return nil }
+        startTask?.cancel()
+        startTask = nil
+        let cancelling = Task {
+            _ = await recorder.stop()
+            _ = rmdir(dir.path)
+            machine.startFailed()
+            cancelStartTask = nil
+            onChange()
         }
-        return beginStop()?.finalize
+        cancelStartTask = cancelling
+        return cancelling
     }
 
     /// Stop capture and start the finalize task (shared by "Stop", failure and quit).
-    private func beginStop() -> (session: RecordingSession, finalize: Task<Void, Never>)? {
+    private func beginStop(announce: Bool) -> Task<Void, Never>? {
         guard state.isRecording else { return nil }
         stopLevelTimer()
         // The task won't start until we yield the main thread, so the machine is already in stopping.
         let finalize = Task { @MainActor in
-            await self.finalize()
+            if let session = await self.finalize(), announce { self.onSaved(session) }
         }
-        guard let session = machine.stop(finalize: finalize) else { return nil }
+        guard machine.stop(finalize: finalize) != nil else { return nil }
         onChange()
-        return (session, finalize)
+        return finalize
     }
 
-    /// Close the files (an m4a without an index can't be read) and write call.json.
-    private func finalize() async {
-        guard let session = state.session else { return }
-        let (audio, wall) = await recorder.stop()
+    /// Close the files (an m4a without an index can't be read) before committing the catalogue entry.
+    private func finalize() async -> RecordingSession? {
+        guard let session = state.session else { return nil }
+        let result = await recorder.stop()
+        let audio = result.audio
         let dir = session.dir
-        // call.json right at stop: the call has metadata and a permanent id even before transcription.
-        if !CallFile.saveStopped(dir, startedAt: session.startedAt, audio: audio, info: session.info) {
-            notifySaveFailure(dir)
+        let details = result.failureDetails(excluding: reportedUnavailable)
+        if !details.isEmpty {
+            let title = audio.duration > 0 ? L("Запись звука неполная") : L("В записи нет звука")
+            if result.failures.isEmpty {
+                notify(title, details.joined(separator: "\n"), action: .openSoundSettings)
+            } else {
+                notify(title, details.joined(separator: "\n"),
+                       action: .openLog, url: Paths.logs.appendingPathComponent("recorder.log"))
+            }
         }
-        CallMarks.write(dir, CallMarks.offsets(marks, audio: wall))
+        guard audio.micSeconds > 0 || audio.systemSeconds > 0 else {
+            marks = []
+            _ = rmdir(dir.path)
+            machine.finalized(saved: false)
+            onChange()
+            return nil
+        }
+        let offsets = CallMarks.offsets(marks, audio: audio)
         marks = []
+        do {
+            try library.saveStopped(session.capture, startedAt: session.startedAt, audio: audio,
+                                    marks: offsets, captureIncomplete: result.incomplete)
+        } catch {
+            machine.finalized(saved: false)
+            onChange()
+            onLibrarySaveFailure(dir, error)
+            return nil
+        }
         machine.finalized()
         onChange()
+        return session
     }
 
-    /// Capture ended on its own: save what was recorded the same way as "Stop" and ask as usual.
-    private func captureFailed(_ message: String) {
-        guard let stopped = beginStop() else { return }
-        showFailure(started: true, message)
-        Task {
-            await stopped.finalize.value
-            onSaved(stopped.session)
-        }
-    }
-
-    private func showFailure(started: Bool, _ message: String) {
+    private func showStartFailure(_ error: Error) {
         let alert = NSAlert()
-        alert.messageText = started ? L("Запись прервалась") : L("Не удалось начать запись")
-        alert.informativeText = L("%@\n\nПроверь разрешения: Системные настройки → Конфиденциальность и безопасность → «Запись экрана и системного аудио» и «Микрофон». После включения перезапусти Sozvon.", message)
-        alert.addButton(withTitle: L("Открыть настройки"))
-        alert.addButton(withTitle: "OK")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn { Permissions.openPane("Privacy_ScreenCapture") }
-    }
-
-    private static var toldSystemAudioFallback = false
-
-    /// The process tap didn't start: the other side is still recorded (ScreenCaptureKit), but not FaceTime.
-    /// Said once per launch, at the start of the recording, with the way to fix it.
-    private func explainSystemAudioFallback() {
-        guard !Self.toldSystemAudioFallback else { return }
-        Self.toldSystemAudioFallback = true
-        if SystemAudioPermission.status == .denied {
-            notify(L("Запись системного аудио выключена"),
-                   L("Собеседников запишу через запись экрана, но звонок FaceTime так не слышно. Включи Sozvon в Системных настройках → Конфиденциальность и безопасность → «Только запись системного аудио»."),
-                   action: .systemAudioPermission)
+        alert.messageText = L("Не удалось начать запись")
+        alert.informativeText = error.localizedDescription
+        if case .permission(let source) = error as? Recorder.Failure {
+            alert.addButton(withTitle: L("Открыть настройки"))
+            alert.addButton(withTitle: "OK")
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                Permissions.openPane(source == .mic ? "Privacy_Microphone" : "Privacy_ScreenCapture")
+            }
         } else {
-            notify(L("Системный звук пишется через запись экрана"),
-                   L("Не удалось включить запись системного аудио, собеседников запишу через запись экрана, но звонок FaceTime так не слышно. Подробности в recorder.log."),
-                   action: .systemAudioPermission)
+            alert.addButton(withTitle: "OK")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
         }
-    }
-
-    private func checkPermissions() async -> Bool {
-        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-            _ = await AVCaptureDevice.requestAccess(for: .audio)
-        }
-        if Permissions.mic && Permissions.screen { return true }
-        let alert = NSAlert()
-        alert.messageText = L("Нужны разрешения")
-        var missing: [String] = []
-        if !Permissions.screen { missing.append(L("«Запись экрана и системного аудио»")) }
-        if !Permissions.mic { missing.append(L("«Микрофон»")) }
-        // Not required (ScreenCaptureKit stands in), but fixed in the same visit: FaceTime needs it.
-        if SystemAudioPermission.status == .denied { missing.append(L("«Только запись системного аудио»")) }
-        alert.informativeText = L("Включи Sozvon в Системных настройках → Конфиденциальность и безопасность → %@. После записи экрана перезапусти Sozvon.",
-                                  missing.count > 2 ? missing.dropLast().joined(separator: ", ") + L(" и ") + missing[missing.count - 1]
-                                    : missing.joined(separator: L(" и ")))
-        alert.addButton(withTitle: L("Открыть настройки"))
-        alert.addButton(withTitle: L("Отмена"))
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            // The person asked for System Settings: open the pane, not the system prompt.
-            Permissions.openPane(Permissions.screen ? "Privacy_Microphone" : "Privacy_ScreenCapture")
-        }
-        return false
     }
 
     // MARK: Panel levels
@@ -262,6 +222,8 @@ final class RecordingController {
         systemWatch = SilenceWatch(patient: true)
         quietWatch = QuietMicWatch()
         zeroWatch = ZeroWatch()
+        missingSources = []
+        reportedUnavailable = []
         startedAt = Date()
         // A low input volume (often set by a browser call) makes your voice very quiet: say it right away
         // (unless sound warnings are off in Settings).
@@ -275,6 +237,7 @@ final class RecordingController {
 
     private func sampleLevels() {
         let now = Date()
+        recorder.refreshSystemPermission(now: now)
         let m = recorder.meters
         let r = monitor.update(now: now, mic: (m.mic.level, m.mic.lastBufferAt),
                                system: (m.system.level, m.system.lastBufferAt), micZero: m.mic.zero)
@@ -284,14 +247,33 @@ final class RecordingController {
         // The waveform uses the wider display scale; a stale track shows nothing.
         panel.push(mic: fresh(m.mic) ? m.mic.display : 0, sys: fresh(m.system) ? m.system.display : 0)
 
-        recover(.mic, micWatch.update(silent: r.micSilent), seconds: r.micSilent)
-        recover(.system, systemWatch.update(silent: r.systemSilent, sound: r.system > SignalMonitor.silenceLevel),
-                seconds: r.systemSilent)
-        // The capsule warns together with the notification; no packets from the mic at all is told sooner.
+        let unavailable = recorder.unavailable
+        let missing = Set([AudioSource.mic, .system].filter {
+            ($0 == .mic ? r.micMissing : r.systemMissing) >= SignalMonitor.missingWarningAfter
+        })
+        for source in missing.subtracting(missingSources) {
+            recorder.markIncomplete()
+            recorder.scheduleRecovery(source, reason: .missingPackets)
+            if SilenceAlerts.enabled, reportedUnavailable.insert(source).inserted {
+                notify(source == .mic ? L("Микрофон недоступен") : L("Системный звук недоступен"),
+                       L("Не поступают пакеты аудио. Пробую переподключить источник."), action: .openSoundSettings)
+            }
+        }
+        missingSources = missing
+        let micAction = micWatch.update(silent: r.micSilent)
+        let systemAction = systemWatch.update(silent: r.systemSilent, sound: r.system > SignalMonitor.silenceLevel)
+        if !missing.contains(.mic) && !unavailable.contains(.mic) {
+            recover(.mic, micAction, seconds: r.micSilent)
+        }
+        if !missing.contains(.system) && !unavailable.contains(.system) {
+            recover(.system, systemAction, seconds: r.systemSilent)
+        }
+        // Missing packets, an open error after a route change, or a write error are not ordinary silence.
+        let broken = missing.union(unavailable)
         let warning: PanelModel.Warning?
-        if r.micMissing >= 8 || micWatch.warns(silent: r.micSilent) {
+        if broken.contains(.mic) || m.mic.writeFailure != nil || micWatch.warns(silent: r.micSilent) {
             warning = .mic(seconds: r.micSilent)
-        } else if systemWatch.warns(silent: r.systemSilent) {
+        } else if broken.contains(.system) || m.system.writeFailure != nil || systemWatch.warns(silent: r.systemSilent) {
             warning = .them(seconds: r.systemSilent)
         } else {
             warning = nil
@@ -307,10 +289,9 @@ final class RecordingController {
                    action: .openSoundSettings)
         }
         // Digital zeros from the system track (a FaceTime call moved the audio, the tap went deaf): a new tap
-        // within seconds, not after the two minutes a quiet call gets. Always a tap: ScreenCaptureKit can't
-        // hear FaceTime, so it stands in only when the tap can't start (recapture falls back by itself).
-        if zeroWatch.update(now: now, zero: fresh(m.system) && m.system.zero) == .newTap {
-            Task { await recorder.recapture(.system) }
+        // within seconds, not after the two minutes a quiet call gets.
+        if zeroWatch.update(now: now, zero: fresh(m.system) ? m.system.zero : nil) == .newTap {
+            recorder.scheduleRecovery(.system)
         }
         onLevels()
     }
@@ -321,7 +302,7 @@ final class RecordingController {
         switch action {
         case .none: return
         case .restart:
-            Task { await recorder.recapture(source) }
+            recorder.scheduleRecovery(source)
         case .tell:
             guard SilenceAlerts.enabled else { return }
             let time = Call.clock(seconds, empty: "0:00")
@@ -346,11 +327,4 @@ final class RecordingController {
         panel.resetLevels()
     }
 
-    #if SOZVON_PREVIEW
-    /// For screenshots: machine transitions without real capture.
-    func preview(_ change: (inout RecordingMachine) -> Void) {
-        change(&machine)
-        onChange()
-    }
-    #endif
 }

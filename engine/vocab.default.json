@@ -1,6 +1,0 @@
-{
-  "_comment": "The shared vocabulary. initial_prompt: the short base of the Whisper prompt; terms: terms for every call; replacements: replacements for every call. Terms and replacements of a project live in profiles/<project>.json. Read on every run.",
-  "initial_prompt": "Деловой созвон на русском языке.",
-  "replacements": [],
-  "terms": []
-}

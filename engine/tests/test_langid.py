@@ -38,27 +38,3 @@ def test_detect_track_averages_windows():
     answers = iter([{"ru": 0.6, "en": 0.4}, {"ru": 0.2, "en": 0.8}, {"ru": 0.3, "en": 0.7}])
     lang, share = langid.detect_track(audio, ["ru", "en"], lambda w: next(answers))
     assert lang == "en" and 0.6 < share < 0.7
-
-
-def test_relabel_switches_only_confident_foreign_phrases():
-    sr = langid.SR
-    audio = np.zeros(20 * sr, np.float32)
-    segs = [(0.0, 3.0, "привет"), (4.0, 7.0, "how are you"), (8.0, 8.5, "ok"), (10.0, 13.0, "сомнительно")]
-    detections = iter([{"ru": 0.9, "en": 0.1}, {"ru": 0.1, "en": 0.9}, {"ru": 0.4, "en": 0.6}])
-    calls = []
-
-    def retr(chunk, lang):
-        calls.append(lang)
-        return "How are you?"
-
-    out, n = langid.relabel(audio, segs, "ru", ["ru", "en"], lambda c: next(detections), retr)
-    assert n == 1 and calls == ["en"]
-    assert out[1] == (4.0, 7.0, "How are you?")
-    assert out[0][2] == "привет" and out[2][2] == "ok" and out[3][2] == "сомнительно"
-
-
-def test_relabel_noop_for_single_language():
-    segs = [(0.0, 3.0, "привет")]
-    out, n = langid.relabel(np.zeros(5 * langid.SR, np.float32), segs, "ru", ["ru"],
-                            lambda c: 1 / 0, lambda c, l: 1 / 0)
-    assert out == segs and n == 0

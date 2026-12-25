@@ -11,80 +11,6 @@ final class CallMarksTests: XCTestCase {
         XCTAssertEqual(CallMarks.offsets([1010], audio: AudioTimes()), [], "no audio: no timeline")
     }
 
-    func testReadIgnoresJunk() {
-        XCTAssertEqual(CallMarks.read(["marks": [30, "x", -1, 12.5]]), [12.5, 30])
-        XCTAssertEqual(CallMarks.read([:]), [])
-    }
-}
-
-final class AudioRetentionTests: TempDirTestCase {
-    private func call(_ id: String, created: Date, status: String = "done", transcript: Bool = true) throws -> URL {
-        let d = calls.appendingPathComponent(id)
-        try write("{\"id\":\"\(id)\",\"status\":\"\(status)\",\"created_at\":\"\(ISO8601DateFormatter().string(from: created))\"}",
-                  d.appendingPathComponent("call.json"))
-        try write("audio", d.appendingPathComponent("mic.m4a"))
-        try write("audio!", d.appendingPathComponent("system.m4a"))
-        if transcript { try write("[00:01] A: hi\n", d.appendingPathComponent("transcript.txt")) }
-        return d
-    }
-
-    func testOnlyOldFinishedTranscribedIdleCallsExpire() throws {
-        let now = Date()
-        let old = try call("old", created: now.addingTimeInterval(-40 * 86400))
-        _ = try call("fresh", created: now.addingTimeInterval(-3 * 86400))
-        _ = try call("failed", created: now.addingTimeInterval(-40 * 86400), status: "failed")
-        _ = try call("notext", created: now.addingTimeInterval(-40 * 86400), transcript: false)
-        let busy = try call("busy", created: now.addingTimeInterval(-40 * 86400))
-        XCTAssertEqual(AudioRetention.expired(in: calls, days: 30, now: now, busy: [busy]).map(\.lastPathComponent), ["old"])
-        XCTAssertEqual(AudioRetention.expired(in: calls, days: 0, now: now), [], "0 = keep forever")
-
-        XCTAssertEqual(AudioRetention.removeAudio(old, now: now), 11)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: old.appendingPathComponent("mic.m4a").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: old.appendingPathComponent("transcript.txt").path))
-        XCTAssertNotNil(try json(old.appendingPathComponent("call.json"))[AudioRetention.removedKey])
-        XCTAssertEqual(AudioRetention.expired(in: calls, days: 30, now: now, busy: [busy]), [], "already without audio")
-    }
-
-    func testRemoveAudioRemovesTheCleanedAndListeningFilesToo() throws {
-        let d = try call("two", created: Date().addingTimeInterval(-40 * 86400))
-        try write(String(repeating: "c", count: 3000), d.appendingPathComponent(AudioRetention.cleanMic))
-        try write(String(repeating: "l", count: 4000), d.appendingPathComponent(AudioRetention.listen))
-        XCTAssertEqual(AudioRetention.removeAudio(d), 11 + 3000 + 4000)
-        for name in AudioRetention.removedFiles {
-            XCTAssertFalse(FileManager.default.fileExists(atPath: d.appendingPathComponent(name).path), name)
-        }
-        XCTAssertTrue(AudioRetention.removedFiles.contains(AudioRetention.listen), "the confirmation sums the same list")
-    }
-}
-
-final class CallPlaybackTests: TempDirTestCase {
-    private let offsets = TrackOffsets(AudioTimes(["mic_start": 100.0, "system_start": 100.5]))
-
-    private func folder(_ files: [String: Int]) throws -> URL {
-        let d = calls.appendingPathComponent("c")
-        for (name, size) in files { try write(String(repeating: "x", count: size), d.appendingPathComponent(name)) }
-        return d
-    }
-
-    func testTheListeningFileIsPreferredAtOffsetZeroWithTheTracksAsFallback() throws {
-        let d = try folder(["listen.m4a": 2000, "mic.m4a": 2000, "system.m4a": 2000, "mic.clean.m4a": 2000])
-        let plans = CallPlayback.plans(in: d, offsets: offsets)
-        XCTAssertEqual(plans.map { $0.map(\.name) }, [["listen.m4a"], ["mic.clean.m4a", "system.m4a"]])
-        XCTAssertEqual(plans[0][0].offset, 0)
-        XCTAssertEqual(plans[1].map(\.offset), [0, 0.5], "the cleaned mic is aligned; system keeps its offset")
-    }
-
-    func testWithoutAListeningFileTodayBehaviourStays() throws {
-        let d = try folder(["mic.m4a": 2000, "system.m4a": 2000])
-        let plans = CallPlayback.plans(in: d, offsets: offsets)
-        XCTAssertEqual(plans.map { $0.map(\.name) }, [["mic.m4a", "system.m4a"]])
-        XCTAssertEqual(plans[0].map(\.offset), [0, 0.5])
-    }
-
-    func testAnEmptyOrTinyListeningFileIsNotOffered() throws {
-        let d = try folder(["listen.m4a": 10, "system.m4a": 2000])
-        XCTAssertEqual(CallPlayback.plans(in: d, offsets: offsets).map { $0.map(\.name) }, [["system.m4a"]])
-    }
 }
 
 final class SilenceWatchTests: XCTestCase {
@@ -140,9 +66,46 @@ final class SilenceWatchTests: XCTestCase {
                             system: (0.3, t0.addingTimeInterval(131)))
         XCTAssertEqual(back.micSilent, 0)
     }
+
+    func testMissingPacketsAreNotDigitalZerosOrQuietSignal() {
+        var monitor = SignalMonitor()
+        var zero = ZeroWatch()
+        let start = Date(timeIntervalSince1970: 1_000)
+        let quiet = Levels.meter(0.0003)
+        var reading = monitor.update(now: start, mic: (quiet, start), system: (0, start))
+        XCTAssertEqual(reading.micSilent, 0)
+        XCTAssertEqual(reading.systemMissing, 0)
+        XCTAssertEqual(zero.update(now: start, zero: true), .none)
+        let later = start + 9
+        reading = monitor.update(now: later, mic: (quiet, later), system: (0, later))
+        XCTAssertEqual(reading.systemMissing, 0, "digital-zero packets still arrive")
+        XCTAssertEqual(reading.systemSilent, 9)
+        XCTAssertEqual(zero.update(now: later, zero: true), .newTap)
+        _ = monitor.update(now: later + 2, mic: (quiet, later + 2), system: (0, later))
+        reading = monitor.update(now: later + 10, mic: (quiet, later + 10), system: (0, later))
+        XCTAssertEqual(reading.systemMissing, SignalMonitor.missingWarningAfter)
+        XCTAssertEqual(reading.micMissing, 0)
+        XCTAssertEqual(zero.update(now: later + 10, zero: nil), .none)
+        reading = monitor.update(now: later + 11, mic: (quiet, later + 11), system: (quiet, later + 11))
+        XCTAssertEqual(reading.systemMissing, 0, "quiet signal is still live PCM")
+    }
 }
 
 final class ZeroWatchTests: XCTestCase {
+    func testReopeningTapWithoutPacketsDoesNotResetBackoff() {
+        var watch = ZeroWatch()
+        let start = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(watch.update(now: start, zero: true), .none)
+        XCTAssertEqual(watch.update(now: start + 8, zero: true), .newTap)
+        XCTAssertEqual(watch.update(now: start + 8.1, zero: nil), .none)
+        XCTAssertEqual(watch.update(now: start + 16.2, zero: true), .none, "do not restart every eight seconds")
+        XCTAssertEqual(watch.update(now: start + 23, zero: true), .newTap)
+        XCTAssertEqual(watch.update(now: start + 23.1, zero: nil), .none)
+        XCTAssertEqual(watch.update(now: start + 52, zero: nil), .none)
+        XCTAssertEqual(watch.update(now: start + 52.9, zero: true), .none)
+        XCTAssertEqual(watch.update(now: start + 53, zero: true), .newTap)
+    }
+
     func testNewTapAfterEightSecondsThenAgainWithGrowingPauses() {
         var w = ZeroWatch()
         let t0 = Date(timeIntervalSince1970: 1000)
@@ -186,8 +149,6 @@ final class LevelsTests: XCTestCase {
 
 final class CalendarMatchTests: XCTestCase {
     let t = Date(timeIntervalSince1970: 1_800_000_000)
-    let projects = [Project(slug: "globex", title: "Globex.io / МедиаКлуб", people: ["Олег Иванов", "Мария"]),
-                    Project(slug: "vitrina", title: "Витрина", people: ["Ира"])]
 
     private func event(_ title: String, from: Double, to: Double, link: Bool = false, people: [CalendarEvent.Attendee] = [],
                        allDay: Bool = false) -> CalendarEvent {
@@ -204,30 +165,6 @@ final class CalendarMatchTests: XCTestCase {
         XCTAssertNotNil(CalendarMatch.best([event("Затянулся", from: -70, to: -5)], recordingStart: t), "ended 5 minutes ago")
     }
 
-    func testPeopleWithoutMeAndFromEmails() {
-        let e = event("x", from: 0, to: 30, people: [.init(name: "Борис", isMe: true), .init(name: "Олег Иванов"),
-                                                     .init(name: "", email: "maria.k@acme.com"), .init(name: "Олег Иванов")])
-        XCTAssertEqual(CalendarMatch.people(e), ["Олег Иванов", "maria.k"])
-    }
-
-    func testProjectByTitleThenByPeople() {
-        XCTAssertEqual(CalendarMatch.project(for: event("Globex.io: еженедельный", from: 0, to: 30), in: projects)?.slug, "globex")
-        let byPeople = event("Синк", from: 0, to: 30, people: [.init(name: "Ира Смирнова")])
-        XCTAssertEqual(CalendarMatch.project(for: byPeople, in: projects)?.slug, "vitrina")
-        XCTAssertNil(CalendarMatch.project(for: event("Синк", from: 0, to: 30), in: projects))
-    }
-
-    func testFillKeepsWhatTheUserTyped() {
-        let e = event("Витрина: планирование", from: 0, to: 30, people: [.init(name: "Ира")])
-        let filled = CalendarMatch.fill(CallInfo(profile: "globex"), from: e, projects: projects)
-        XCTAssertEqual(filled.topic, "Витрина: планирование")
-        XCTAssertEqual(filled.names, "Ира")
-        XCTAssertEqual(filled.profile, "vitrina", "the last project was only a guess")
-        let typed = CalendarMatch.fill(CallInfo(profile: "globex", names: "Олег"), from: e, projects: projects)
-        XCTAssertEqual(typed.names, "Олег")
-        XCTAssertEqual(typed.profile, "globex", "the user picked during the recording")
-        XCTAssertEqual(typed.topic, "Витрина: планирование")
-    }
 }
 
 final class QuietMicWatchTests: XCTestCase {

@@ -14,14 +14,14 @@ public func L(_ key: String, _ args: Any...) -> String {
 public enum Paths {
     public static let home = FileManager.default.homeDirectoryForCurrentUser
 
-    /// Path from defaults (defaults write io.github.able1991.sozvon <key> <path>), if set.
+    /// Path from defaults (defaults write io.github.rubikoid.sozvon.library <key> <path>), if set.
     private static func override(_ key: String) -> URL? {
         guard let p = UserDefaults.standard.string(forKey: key), !p.isEmpty else { return nil }
         return URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
     }
 
-    /// Engine data folder (SOZVON_DATA_DIR): venv, models, .env, dictionary, projects.
-    /// For development you can point it elsewhere: defaults write io.github.able1991.sozvon engineDir <path>
+    /// Read-only fallback for an existing Python environment and downloaded models.
+    /// For development you can point it elsewhere: defaults write io.github.rubikoid.sozvon.library engineDir <path>
     public static var data: URL {
         override("engineDir") ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Sozvon")
@@ -31,18 +31,35 @@ public enum Paths {
     public static var isDevEngine: Bool { override("engineDir") != nil }
 
     public static var python: URL { data.appendingPathComponent(".venv/bin/python3") }
-    public static var profiles: URL { data.appendingPathComponent("profiles") }
-    public static var env: URL { data.appendingPathComponent(".env") }
-    public static var setupLog: URL { data.appendingPathComponent("setup.log") }
-    public static var mcpLog: URL { data.appendingPathComponent("mcp.log") }
-
-    /// Calls folder (SOZVON_CALLS_DIR). For demos and screenshots: defaults write … callsDir <path>
-    public static var calls: URL {
-        override("callsDir") ?? home.appendingPathComponent("Documents/Calls")
+    /// The app's own logs (recording track formats). Tests point it elsewhere (logsDir).
+    public static var logs: URL {
+        override("logsDir") ?? libraryRoot?.appendingPathComponent("logs") ?? home.appendingPathComponent("Library/Logs/Sozvon")
     }
 
-    /// The app's own logs (recording track formats, failed Cloudflare requests). Tests point it elsewhere (logsDir).
-    public static var logs: URL { override("logsDir") ?? home.appendingPathComponent("Library/Logs/Sozvon") }
+    public static var explicitLibraryRoot: URL? {
+        guard let path = ProcessInfo.processInfo.environment["SOZVON_LIBRARY_DIR"], path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+    }
+
+    public static var libraryRoot: URL? {
+        if ProcessInfo.processInfo.environment["SOZVON_LIBRARY_DIR"] != nil { return explicitLibraryRoot }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Sozvon Library", isDirectory: true)
+    }
+
+    public static func libraryEngine(in root: URL) -> URL {
+        root.appendingPathComponent("engine", isDirectory: true)
+    }
+
+    public static func libraryPython(in root: URL) -> URL {
+        let installed = libraryEngine(in: root).appendingPathComponent(".venv/bin/python3")
+        return FileManager.default.isExecutableFile(atPath: installed.path) ? installed : python
+    }
+
+    public static func libraryModelData(_ model: WhisperModel, in root: URL, shared: URL = Paths.data) -> URL {
+        let local = libraryEngine(in: root)
+        return model.isDownloaded(in: local) ? local : shared
+    }
 
     /// Engine embedded in the app bundle.
     public static var bundledEngine: URL? { Bundle.main.resourceURL?.appendingPathComponent("engine") }

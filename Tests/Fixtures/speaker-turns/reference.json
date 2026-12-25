@@ -1,0 +1,93 @@
+{
+  "description": "Synthetic Russian call. Seconds from common track start; speaker IDs denote voices within this fixture, not expected display names. Transcript evaluation ignores case and punctuation.",
+  "source": {
+    "synthesizer": "Piper 1.9.0",
+    "models": {
+      "remote_a": "ru_RU-denis-medium",
+      "remote_b": "ru_RU-irina-medium",
+      "me": "ru_RU-dmitri-medium"
+    }
+  },
+  "expected_utterances": [
+    {
+      "case": "anchor",
+      "track": "mic",
+      "speaker": "me",
+      "start": 0.4,
+      "end": 2.69433,
+      "text": "Коллеги, давайте сверим наши планы на сегодня."
+    },
+    {
+      "case": "anchor",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 4.1,
+      "end": 7.05147,
+      "text": "Конечно, сначала обсудим, что уже готово."
+    },
+    {
+      "case": "anchor",
+      "track": "system",
+      "speaker": "remote_a",
+      "start": 7.8,
+      "end": 10.35701,
+      "text": "Я проверил все отчёты и отправил их утром."
+    },
+    {
+      "case": "remote_handoff",
+      "track": "system",
+      "speaker": "remote_a",
+      "start": 12.5,
+      "end": 13.47098,
+      "text": "Я закончил"
+    },
+    {
+      "case": "remote_handoff",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 13.53098,
+      "end": 14.10853,
+      "text": "Да"
+    },
+    {
+      "case": "real_reply",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 16.0,
+      "end": 17.60889,
+      "text": "Да, да"
+    },
+    {
+      "case": "real_reply",
+      "track": "mic",
+      "speaker": "me",
+      "start": 17.75889,
+      "end": 18.41791,
+      "text": "Да, да"
+    },
+    {
+      "case": "echo",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 21.0,
+      "end": 22.60889,
+      "text": "Да, да"
+    }
+  ],
+  "non_utterances": [
+    {
+      "case": "echo",
+      "track": "mic",
+      "start": 21.15,
+      "end": 22.75887,
+      "kind": "copy_of_system",
+      "delay_seconds": 0.15,
+      "amplitude_ratio": 0.3
+    }
+  ],
+  "acceptance": {
+    "remote_handoff": "Keep the single short Да and assign it to remote_b, not remote_a.",
+    "real_reply": "Keep both Да, да occurrences; remote_b and me spoke independently.",
+    "echo": "Exactly one confirmed Да, да, spoken by remote_b. If uncertain, a visible possible echo is preferable to confirming a local reply."
+  }
+}

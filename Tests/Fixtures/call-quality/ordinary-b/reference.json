@@ -1,0 +1,46 @@
+{
+  "description": "Synthetic Russian call. Only words explicitly marked in words have measured boundaries.",
+  "source": {
+    "synthesizer": "Piper 1.9.0",
+    "models": {
+      "remote_a": "ru_RU-denis-medium",
+      "remote_b": "ru_RU-irina-medium",
+      "me": "ru_RU-dmitri-medium"
+    }
+  },
+  "expected_utterances": [
+    {
+      "case": "ordinary",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 0.5,
+      "end": 3.34658,
+      "text": "Доброе утро, предлагаю начать со сроков."
+    },
+    {
+      "case": "ordinary",
+      "track": "mic",
+      "speaker": "me",
+      "start": 4.0,
+      "end": 6.03433,
+      "text": "Встречу перенесли на следующий четверг."
+    },
+    {
+      "case": "ordinary",
+      "track": "system",
+      "speaker": "remote_a",
+      "start": 8.0,
+      "end": 9.9951,
+      "text": "Тогда у нас ещё три рабочих дня."
+    },
+    {
+      "case": "ordinary",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 12.0,
+      "end": 14.89855,
+      "text": "Завтра напишу короткое письмо коллегам."
+    }
+  ],
+  "non_utterances": []
+}

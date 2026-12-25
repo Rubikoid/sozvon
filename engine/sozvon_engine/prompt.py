@@ -2,22 +2,22 @@
 
 The model has ~224 tokens of prompt context; it silently drops the excess and degrades near
 the limit: at 196 tokens a short utterance turned into garbage "ru, c'f-5,2,0,0,0...".
-Hence a 120-token budget and this priority: base, project, participants, call keywords,
-then project people and terms and common terms, while they fit.
+Hence a 120-token budget and this priority: base, project, call keywords,
+then project and common terms, while they fit.
 """
 PROMPT_MAX_TOKENS = 120
 
 # A Russian base pulls Whisper toward Russian: other languages get their own base or none.
-RU_BASE_PREFIX = "Деловой созвон на русском"
 BASE_PROMPTS = {
+    "ru": "Деловой созвон на русском.",
     "en": "A business call in English.",
     "uk": "Діловий дзвінок українською мовою.",
     "de": "Ein Geschäftsgespräch auf Deutsch.",
     "es": "Una llamada de negocios en español.",
 }
 LABELS = {
-    "ru": {"project": "Проект", "people": "Участники", "terms": "Термины"},
-    "en": {"project": "Project", "people": "Participants", "terms": "Terms"},
+    "ru": {"project": "Проект", "terms": "Термины"},
+    "en": {"project": "Project", "terms": "Terms"},
 }
 
 _tokenizer = None
@@ -32,48 +32,31 @@ def count_tokens(text: str) -> int:
     return len(_tokenizer.encode(" " + text))
 
 
-def vocab_for_language(vocab: dict, lang) -> dict:
-    if lang != "ru" and (vocab.get("initial_prompt") or "").startswith(RU_BASE_PREFIX):
-        return {**vocab, "initial_prompt": BASE_PROMPTS.get(lang or "", "")}
-    return vocab
-
-
-def _labels(lang) -> dict:
-    return LABELS["ru" if lang in (None, "ru") else "en"]
-
-
-def base_prompt(vocab: dict, prof: dict, names=(), lang="ru") -> str:
-    """Short prompt without terms: the start of every prompt and the fallback retry."""
-    lb = _labels(lang)
-    head = (vocab.get("initial_prompt") or "").strip()
-    if prof.get("title"):
-        head += f" {lb['project']}: {prof['title']}."
-    if names:
-        head += f" {lb['people']}: " + ", ".join(names) + "."
-    return head.strip()
-
-
 def split_keywords(keywords: str) -> list:
     return [k.strip() for k in (keywords or "").replace(";", ",").split(",") if k.strip()]
 
 
-def build_prompt(vocab: dict, prof: dict, names=(), keywords: str = "", lang="ru",
-                 max_tokens: int = PROMPT_MAX_TOKENS, count=None) -> str:
-    count = count or count_tokens
-    lb = _labels(lang)
-    head = base_prompt(vocab, prof, names, lang)
-    kw = split_keywords(keywords)
-    items = kw + [x for x in prof.get("people", []) if x not in names] + list(prof.get("terms", []))
-    items += list(vocab.get("terms", []))
+def whisper_context(context, language):
+    """Return the full prompt and a short retry without keywords or terms."""
+    labels = LABELS["ru" if language in (None, "ru") else "en"]
+    project = context.get("project") or {}
+    head = BASE_PROMPTS.get(language, "")
+    if project.get("title"):
+        head = f"{head} {labels['project']}: {project['title']}.".strip()
+    call = context["call"]
+    kw = split_keywords(call["topic"]) + split_keywords(call["terms"])
+    items = kw + split_keywords(project.get("vocabulary", {}).get("terms", ""))
+    items += split_keywords(context["common"]["terms"])
     seen, picked = set(), []
     for it in items:
         if not isinstance(it, str) or not it.strip() or it.lower() in seen:
             continue
-        cand = f"{head} {lb['terms']}: " + ", ".join(picked + [it]) + "."
-        if count(cand) > max_tokens:
+        cand = f"{head} {labels['terms']}: " + ", ".join(picked + [it]) + "."
+        if count_tokens(cand) > PROMPT_MAX_TOKENS:
             if it in kw:
                 continue  # skip a keyword that is too long, try the rest
             break
         seen.add(it.lower())
         picked.append(it)
-    return (head + (f" {lb['terms']}: " + ", ".join(picked) + "." if picked else "")).strip()
+    full = f"{head} {labels['terms']}: " + ", ".join(picked) + "." if picked else head
+    return full.strip(), head

@@ -2,7 +2,8 @@
 import pytest
 from starlette.testclient import TestClient
 
-from sozvon_engine.mcp import http, tools
+from sozvon_engine.mcp import http
+from bin.library_mcp import build_server
 
 TOKEN = "s3cret-token"
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -13,8 +14,8 @@ HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "app
 
 @pytest.fixture
 def client():
-    app = http.create_app(tools.build_server(), TOKEN)
-    with TestClient(app, base_url="http://127.0.0.1:47816") as c:
+    app = http.create_app(build_server("/unused", "/unused"), TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1:47817") as c:
         yield c
 
 
@@ -41,15 +42,12 @@ def test_foreign_origin_is_403(client):
 
 
 def test_foreign_host_is_rejected():
-    app = http.create_app(tools.build_server(), TOKEN)
+    app = http.create_app(build_server("/unused", "/unused"), TOKEN)
     with TestClient(app, base_url="http://evil.example") as c:
         r = c.post("/mcp", json=INIT, headers={**HEADERS, "Authorization": f"Bearer {TOKEN}"})
         assert r.status_code in (403, 421)
 
 
-def test_empty_token_refused(monkeypatch):
+def test_empty_token_refused():
     with pytest.raises(ValueError):
-        http.create_app(tools.build_server(), "")
-    monkeypatch.delenv("SOZVON_MCP_TOKEN", raising=False)
-    with pytest.raises(SystemExit):
-        http.run(tools.build_server())
+        http.create_app(build_server("/unused", "/unused"), "")

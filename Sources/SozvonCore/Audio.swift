@@ -5,16 +5,12 @@ import Foundation
 /// If the audio stream was interrupted (system silence, capture lagging), zeros are appended to the track
 /// so its timeline matches the capture clock and the tracks stay in sync.
 public enum GapFiller {
-    /// Gaps shorter than this (seconds) aren't filled: that's normal packet jitter.
-    public static let threshold = 0.25
-
-    /// How many frames of silence to insert before the packet with timestamp `pts`.
-    public static func silenceFrames(firstPTS: Double, framesWritten: Int64, sampleRate: Double, pts: Double) -> Int64 {
-        guard sampleRate > 0 else { return 0 }
-        let expected = firstPTS + Double(framesWritten) / sampleRate
-        let gap = pts - expected
-        guard gap > threshold else { return 0 }
-        return Int64(gap * sampleRate)
+    /// Positive: pad missing frames. Negative: trim overlap. Round only once, on the file's sample grid.
+    public static func framesToPacket(firstPTS: Double, framesWritten: Int64, sampleRate: Double, pts: Double) -> Int64? {
+        guard sampleRate.isFinite, sampleRate > 0, framesWritten >= 0,
+              let frame = Int64(exactly: ((pts - firstPTS) * sampleRate).rounded()) else { return nil }
+        let (gap, overflow) = frame.subtractingReportingOverflow(framesWritten)
+        return overflow ? nil : gap
     }
 
     /// Split silence into chunks of at most `maxChunk` frames (a one-second buffer, not one for the whole gap).
@@ -36,6 +32,8 @@ public enum GapFiller {
 public struct SignalMonitor: Sendable {
     /// A packet older than this (seconds) counts as missing: level 0.
     public static let freshness = 1.5
+    /// Sustained packet loss is different from quiet audio: warn and attempt recovery sooner.
+    public static let missingWarningAfter = 8
     /// System audio below this meter level (about -50 dB) counts as silence.
     public static let silenceLevel: Float = 0.01
 
@@ -50,11 +48,14 @@ public struct SignalMonitor: Sendable {
         /// Seconds the microphone gave nothing usable: no packets or digital zeros (a dead device,
         /// a headset that switched profiles). A quiet room is never digital zero.
         public var micSilent: Int = 0
+        /// Seconds without usable packets from the system-audio tap.
+        public var systemMissing: Int = 0
     }
 
     private var silentSince: Date?
     private var micMissingSince: Date?
     private var micSilentSince: Date?
+    private var systemMissingSince: Date?
 
     public init() {}
 
@@ -62,26 +63,33 @@ public struct SignalMonitor: Sendable {
     public mutating func update(now: Date, mic: (level: Float, last: Date?), system: (level: Float, last: Date?),
                                 micZero: Bool = false) -> Reading {
         func fresh(_ last: Date?) -> Bool { last.map { now.timeIntervalSince($0) < Self.freshness } ?? false }
-        let micLevel = fresh(mic.last) ? mic.level : 0
-        let sysLevel = fresh(system.last) ? system.level : 0
+        let micFresh = fresh(mic.last), systemFresh = fresh(system.last)
+        let micLevel = micFresh ? mic.level : 0
+        let sysLevel = systemFresh ? system.level : 0
         if sysLevel > Self.silenceLevel {
             silentSince = nil
         } else if silentSince == nil {
             silentSince = now
         }
-        if fresh(mic.last) {
+        if micFresh {
             micMissingSince = nil
         } else if micMissingSince == nil {
             micMissingSince = now
         }
-        if fresh(mic.last) && !micZero {
+        if micFresh && !micZero {
             micSilentSince = nil
         } else if micSilentSince == nil {
             micSilentSince = now
         }
+        if systemFresh {
+            systemMissingSince = nil
+        } else if systemMissingSince == nil {
+            systemMissingSince = now
+        }
         func secs(_ d: Date?) -> Int { d.map { Int(now.timeIntervalSince($0)) } ?? 0 }
         return Reading(mic: micLevel, system: sysLevel, systemSilent: secs(silentSince),
-                       micMissing: secs(micMissingSince), micSilent: secs(micSilentSince))
+                       micMissing: secs(micMissingSince), micSilent: secs(micSilentSince),
+                       systemMissing: secs(systemMissingSince))
     }
 }
 
@@ -166,8 +174,7 @@ public struct QuietMicWatch: Sendable, Equatable {
 /// hasn't connected yet, the other side is silent), or the capture went deaf (a FaceTime call moved the audio).
 /// After `after` seconds of zeros a new process tap is built; if zeros go on, another one, each try waiting
 /// twice as long, up to `maxPause`, so a call where nothing plays doesn't rebuild the capture every few
-/// seconds. Zeros alone never move system audio to ScreenCaptureKit: it can't hear FaceTime, and a working
-/// tap gives zeros whenever nothing plays. ScreenCaptureKit stands in only when a tap can't start (Recorder).
+/// seconds. A working tap gives zeros whenever nothing plays; zeros are not evidence of missing permission.
 /// Sound starts over.
 public struct ZeroWatch: Sendable, Equatable {
     public enum Action: Equatable, Sendable { case none, newTap }
@@ -182,8 +189,9 @@ public struct ZeroWatch: Sendable, Equatable {
 
     public init() {}
 
-    /// `zero`: the latest system packet is fresh and digital silence.
-    public mutating func update(now: Date, zero: Bool) -> Action {
+    /// `nil` means no fresh packet, not recovered signal. In particular, keep the backoff while a tap is reopening.
+    public mutating func update(now: Date, zero: Bool?) -> Action {
+        guard let zero else { return .none }
         guard zero else {
             self = ZeroWatch()
             return .none

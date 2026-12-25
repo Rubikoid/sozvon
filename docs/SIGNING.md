@@ -12,7 +12,6 @@ survive updates.
   certificate access) can create a Developer ID certificate. If "Developer ID Application" is
   missing from the list of certificate types, ask the account holder.
 - A Mac with Xcode (or at least the Command Line Tools) and Keychain.
-- Node.js 22 or later, to bundle the own server into the app and run its tests (optional for local builds).
 
 ## 1. "Developer ID Application" certificate
 
@@ -77,15 +76,13 @@ git tag v0.1.1 && git push origin v0.1.1
 ```
 GitHub Actions (`.github/workflows/release.yml`) runs the tests, signs, notarizes and uploads
 `Sozvon-0.1.1.dmg` to Releases. Without the secrets the release still builds, but unsigned and marked
-as a pre-release. The workflows set up Node.js (22 or later is required) so that `build.sh` bundles `server/`
-into the app for Connect Cloudflare and `test.sh` runs the server tests; in CI a missing server bundle fails the build, and `test.sh` fails without Node.js 22+. A local build without
-Node.js still works, the button then says it is unavailable.
+as a pre-release.
 
 ## 5. Notes
 
 - Never commit `.p12` and `.p8` files (they are in `.gitignore`). Delete local copies after uploading
   them as secrets; the original certificate stays in the keychain.
-- Do not change the bundle id `io.github.able1991.sozvon`: user permissions depend on it.
+- Do not change the bundle id `io.github.rubikoid.sozvon.library`: user permissions depend on it.
 - When switching from local signing to Developer ID, users who installed an unsigned build lose
   their permissions once. Later updates keep them.
 - A Developer ID certificate is valid for 5 years. Versions already signed and notarized keep

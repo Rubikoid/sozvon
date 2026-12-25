@@ -1,4 +1,4 @@
-"""Shared MCP server for all Claude, Codex and Cursor sessions: 127.0.0.1, password, lives as long as Sozvon.
+"""Shared MCP server for local clients: 127.0.0.1, password, lives as long as Sozvon.
 
 Two layers of protection. The FastMCP Host and Origin check (DNS rebinding) blocks websites in the
 browser; a bearer token (SOZVON_MCP_TOKEN, constant-time comparison) blocks other local
@@ -10,10 +10,8 @@ import os
 import threading
 import time
 
-from .. import platform_support
-
 HOST = "127.0.0.1"
-DEFAULT_PORT = 47816
+DEFAULT_PORT = 47817
 ALLOWED_HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 ALLOWED_ORIGINS = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
 
@@ -57,7 +55,7 @@ def create_app(server, token: str):
 
 def watch_parent(interval: float = 5.0) -> None:
     """Exit the process when the parent (Sozvon) is gone."""
-    parent = platform_support.parent_pid()
+    parent = os.getppid()
     if parent == 1:
         # The parent is already gone (or not launched from the app via launchd): do not hold the port as an orphan.
         os._exit(0)
@@ -65,18 +63,7 @@ def watch_parent(interval: float = 5.0) -> None:
     def loop():
         while True:
             time.sleep(interval)
-            if platform_support.parent_pid() != parent:
+            if os.getppid() != parent:
                 os._exit(0)
 
     threading.Thread(target=loop, daemon=True).start()
-
-
-def run(server) -> None:
-    import uvicorn
-    from ..i18n import t
-    token = os.environ.get("SOZVON_MCP_TOKEN", "")
-    if not token:
-        raise SystemExit(t("mcp_no_token"))
-    app = create_app(server, token)
-    watch_parent()
-    uvicorn.run(app, host=HOST, port=port(), log_level="warning")

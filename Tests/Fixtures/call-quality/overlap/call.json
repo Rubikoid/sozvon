@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "2026-12-12 12-00",
+  "created_at": "2026-12-12T09:00:00Z",
+  "status": "recorded",
+  "languages": "ru",
+  "summary": false,
+  "names": [],
+  "audio": {
+    "mic_start": 0,
+    "system_start": 0,
+    "mic_seconds": 22,
+    "system_seconds": 22
+  }
+}

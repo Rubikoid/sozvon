@@ -1,0 +1,46 @@
+{
+  "description": "Synthetic Russian call. Only words explicitly marked in words have measured boundaries.",
+  "source": {
+    "synthesizer": "Piper 1.9.0",
+    "models": {
+      "remote_a": "ru_RU-denis-medium",
+      "remote_b": "ru_RU-irina-medium",
+      "me": "ru_RU-dmitri-medium"
+    }
+  },
+  "expected_utterances": [
+    {
+      "case": "ordinary",
+      "track": "mic",
+      "speaker": "me",
+      "start": 0.5,
+      "end": 2.7385,
+      "text": "Сегодня обсудим план работы на неделю."
+    },
+    {
+      "case": "ordinary",
+      "track": "system",
+      "speaker": "remote_a",
+      "start": 4.0,
+      "end": 6.25147,
+      "text": "Я собрал замечания и обновил список."
+    },
+    {
+      "case": "ordinary",
+      "track": "system",
+      "speaker": "remote_b",
+      "start": 8.0,
+      "end": 11.72295,
+      "text": "Хорошо, добавлю туда результаты проверки."
+    },
+    {
+      "case": "ordinary",
+      "track": "system",
+      "speaker": "remote_a",
+      "start": 12.0,
+      "end": 14.17175,
+      "text": "После обеда проверю готовый документ."
+    }
+  ],
+  "non_utterances": []
+}

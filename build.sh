@@ -3,50 +3,47 @@
 #   ./build.sh            build build/Sozvon.app
 #   ./build.sh install    build and copy to ~/Applications
 #   ./build.sh dmg        build build/Sozvon.dmg (with NOTARY_PROFILE: notarize the .app, then the DMG)
-#   ./build.sh preview    build for screenshots: --preview <screen> (SOZVON_PREVIEW flag)
 #
-# Signing: SIGN_ID (defaults to the first "Developer ID Application" in the keychain,
-# otherwise the local "Sozvon Local Signing", otherwise ad-hoc).
+# Signing: pin the local Apple Development certificate. SIGN_ID overrides it (e.g. Developer ID for releases).
 # Notarization, once:
 #   xcrun notarytool store-credentials sozvon --apple-id <id> --team-id <team> --password <app-specific>
 # then NOTARY_PROFILE=sozvon ./build.sh dmg
 set -euo pipefail
 cd "$(dirname "$0")"
 
+source tools/signing.sh
 MODE="${1:-}"
+case "$MODE" in
+  ""|install|dmg) ;;
+  *) echo "Usage: ./build.sh [install|dmg]" >&2; exit 64 ;;
+esac
 VERSION="${VERSION:-$(git describe --tags --always 2>/dev/null | sed 's/^v//' || echo 0.1.0)}"
 BUILD="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 OUT=build
+# Keep the existing SQLite app's identity for permissions and preferences.
+BUNDLE_ID=io.github.rubikoid.sozvon.library
+VERSION="${VERSION%%-*}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then VERSION=0.1.0; fi
 APP="$OUT/Sozvon.app"
 RES="$APP/Contents/Resources"
 SRC=Sources/Sozvon
 
 echo "==> Compiling"
-SWIFT_FLAGS=(-c release --arch arm64)
-if [ "$MODE" = "preview" ]; then SWIFT_FLAGS+=(-Xswiftc -DSOZVON_PREVIEW); fi
+SWIFT_FLAGS=(-c release --arch arm64 --disable-sandbox)
 swift build "${SWIFT_FLAGS[@]}"
 BIN="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$RES/engine"
+mkdir -p "$APP/Contents/MacOS" "$RES/engine"
 cp "$BIN/Sozvon" "$APP/Contents/MacOS/Sozvon"
-# Sparkle (updates). Sozvon is not sandboxed, so Sparkle's XPC services are not needed (Sparkle's docs).
-ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
-rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
-
 echo "==> Bundling engine"
-# The whole engine tree, except tests and the developer's local environment.
-rsync -a --delete \
-  --exclude 'tests/' --exclude '.venv/' --exclude '__pycache__/' --exclude '*.pyc' --exclude '.pytest_cache/' \
-  --exclude '.DS_Store' --exclude 'ENGINE_VERSION' --exclude 'pyannote-models-v1.tar.gz' \
-  --exclude 'index.db*' \
-  engine/ "$RES/engine/"
+rsync -a --exclude '__pycache__/' --exclude '*.pyc' --exclude '.DS_Store' --prune-empty-dirs \
+  engine/{.python-version,setup.sh,install.py,models.json,pyproject.toml,uv.lock,bin,sozvon_engine} "$RES/engine/"
 # Engine version: first 16 hex chars of sha256 over all copied files' contents, in path order.
 # The app uses it to tell that the code in the data folder needs updating.
 ( cd "$RES/engine" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 cat | shasum -a 256 | cut -c1-16 ) \
   > "$RES/engine/ENGINE_VERSION"
-# Without this the engine in the data folder will not start (contract, section 3).
-for f in server.py setup.sh models.json pyproject.toml uv.lock vocab.default.json bin/process_call.py bin/discover_projects.py bin/sync_server.py; do
+for f in bin/call_inference.py bin/library_mcp.py; do
   [ -e "$RES/engine/$f" ] || { echo "ERROR: engine/$f is missing from the bundle" >&2; exit 1; }
 done
 
@@ -62,43 +59,15 @@ elif [ -n "${CI:-}" ]; then
   echo "ERROR: pyannote model archive (release models-v1) is required in CI" >&2; exit 1
 fi
 
-echo "==> Bundling server"
-# The own-server Worker (server/) as one ES module for "Connect Cloudflare" (Contents/Resources/server):
-# worker.js from `wrangler deploy --dry-run` (no Cloudflare account, nothing is deployed) and manifest.json
-# with the version and the compatibility settings of server/wrangler.jsonc. Needs Node.js 22 or later;
-# without it the app is built anyway and the button says it is unavailable in this build.
-bundle_server() {
-  if ! command -v node >/dev/null || ! command -v npm >/dev/null; then echo "node or npm not found"; return 1; fi
-  local major
-  major=$(node -p 'process.versions.node.split(".")[0]')
-  if [ "$major" -lt 22 ]; then echo "Node.js $major is too old, 22 or later is needed"; return 1; fi
-  (
-    cd server
-    [ -d node_modules ] || npm ci --no-audit --no-fund --loglevel=error
-    rm -rf ../build/worker
-    WRANGLER_SEND_METRICS=false npx --no-install wrangler deploy --dry-run --outdir ../build/worker >../build/worker-bundle.log 2>&1 \
-      || { cat ../build/worker-bundle.log; exit 1; }
-  ) || return 1
-  [ -s build/worker/index.js ] || { echo "wrangler produced no build/worker/index.js"; return 1; }
-  mkdir -p "$RES/server"
-  sed '/^\/\/# sourceMappingURL=/d' build/worker/index.js > "$RES/server/worker.js"
-  node -e '
-    const fs = require("fs");
-    const cfg = JSON.parse(fs.readFileSync("server/wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
-    const version = /export const VERSION = "([^"]+)"/.exec(fs.readFileSync("server/src/api.ts", "utf8"))[1];
-    process.stdout.write(JSON.stringify({ version, main_module: "worker.js", compatibility_date: cfg.compatibility_date,
-      compatibility_flags: cfg.compatibility_flags || [] }, null, 2) + "\n");
-  ' > "$RES/server/manifest.json"
-}
-if ! bundle_server; then
-  rm -rf "$RES/server"
-  if [ -n "${CI:-}" ]; then echo "ERROR: the server bundle is required in CI" >&2; exit 1; fi
-  echo "WARNING: server not bundled, \"Connect Cloudflare\" will be unavailable in this build"
-fi
-
 if [ -f "$SRC/Resources/AppIcon.icns" ]; then cp "$SRC/Resources/AppIcon.icns" "$RES/"; fi
 cp -R "$SRC"/Resources/*.lproj "$RES/"
 cp "$SRC"/Resources/*.wav "$RES/"   # recording start and stop sounds
+for fixture in Tests/Fixtures/speaker-turns Tests/Fixtures/call-quality/{ordinary-a,ordinary-b,overlap}; do
+  (
+    cd "$fixture"
+    for file in call.json mic.m4a system.m4a; do shasum -a 256 < "$file" | cut -d ' ' -f 1; done
+  ) | paste -sd ' ' -
+done > "$RES/library-score-fixtures.sha256"
 python3 tools/l10n.py check >/dev/null || { python3 tools/l10n.py check; echo "ERROR: untranslated strings" >&2; exit 1; }
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -107,11 +76,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>
   <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
-  <key>CFBundleIdentifier</key><string>io.github.able1991.sozvon</string>
-  <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>io.github.able1991.sozvon</string>
-    <key>CFBundleURLSchemes</key><array><string>sozvon</string></array>
-  </dict></array>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleName</key><string>Sozvon</string>
   <key>CFBundleDisplayName</key><string>Sozvon</string>
   <key>CFBundleExecutable</key><string>Sozvon</string>
@@ -123,38 +88,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSUIElement</key><true/>
   <key>LSMultipleInstancesProhibited</key><true/>
-  <key>SUFeedURL</key><string>https://github.com/Able1991/sozvon/releases/latest/download/appcast.xml</string>
-  <key>SUPublicEDKey</key><string>t9fptGwCukFGie88sD0ehLhpPu77G1gmS6AthWQLn84=</string>
-  <key>SUEnableAutomaticChecks</key><true/>
-  <key>SUAutomaticallyUpdate</key><true/>
-  <key>SUScheduledCheckInterval</key><integer>86400</integer>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
   <key>NSMicrophoneUsageDescription</key><string>Sozvon records your voice during a call to transcribe it locally.</string>
   <key>NSAudioCaptureUsageDescription</key><string>Sozvon records the other participants' audio during a call (FaceTime included) to transcribe it locally.</string>
-  <key>NSScreenCaptureUsageDescription</key><string>Sozvon records the other participants' audio during a call. No video is recorded.</string>
-  <key>NSRemindersFullAccessUsageDescription</key><string>Sozvon adds the tasks and notes you pick from a call to Reminders.</string>
-  <key>NSRemindersUsageDescription</key><string>Sozvon adds the tasks and notes you pick from a call to Reminders.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Sozvon fills in the call title and participants from the meeting in your calendar.</string>
   <key>NSCalendarsUsageDescription</key><string>Sozvon fills in the call title and participants from the meeting in your calendar.</string>
 </dict></plist>
 PLIST
 
-if [ -z "${SIGN_ID:-}" ]; then
-  IDS=$(security find-identity -v -p codesigning 2>/dev/null || true)
-  SIGN_ID=$(echo "$IDS" | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"' || true)
-  if [ -z "$SIGN_ID" ] && security find-identity -p codesigning 2>/dev/null | grep -q '"Sozvon Local Signing"'; then
-    SIGN_ID="Sozvon Local Signing"
-  fi
-  SIGN_ID="${SIGN_ID:--}"
-fi
 echo "==> Signing: $SIGN_ID"
 ENTITLEMENTS="$SRC/Sozvon.entitlements"
 if [[ "$SIGN_ID" == Developer\ ID* ]]; then TS=(--timestamp); else TS=(--timestamp=none); fi
-# Inside out, no --deep: Sparkle's helpers, the framework, then the app (Sparkle's signing docs).
-SPK="$APP/Contents/Frameworks/Sparkle.framework"
-for f in "$SPK/Versions/B/Autoupdate" "$SPK/Versions/B/Updater.app" "$SPK"; do
-  codesign --force --options runtime "${TS[@]}" --sign "$SIGN_ID" "$f"
-done
 codesign --force --options runtime "${TS[@]}" --entitlements "$ENTITLEMENTS" --sign "$SIGN_ID" "$APP"
 codesign --verify --strict --deep "$APP"
 echo "Built: $APP ($VERSION, build $BUILD)"

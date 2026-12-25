@@ -28,8 +28,8 @@ final class TranscriptFindTests: XCTestCase {
         XCTAssertEqual(found(" ключ ", ["ключи"]).count, 1)
     }
 
-    func testTheEngineStarIsNotText() {
-        XCTAssertTrue(found("⭐", ["важно \u{2B50}"]).isEmpty)
+    func testLiteralStarIsSearchable() {
+        XCTAssertFalse(found("⭐", ["важно \u{2B50}"]).isEmpty)
     }
 
     func testNextAndPreviousWrapAround() {

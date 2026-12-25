@@ -7,54 +7,17 @@ import UserNotifications
 
 /// What to do when the notification is clicked.
 enum NotifyAction: String, CaseIterable {
-    /// Open a file (transcript, release page).
     case open
     case openLog
-    case permissions
-    case reinstallEngine
-    case downloadModel
-    /// "A call is on. Record?" (the panel is hidden). Clicking the notification itself does nothing:
-    /// only the "Record" button starts a recording.
-    case callPrompt
-    case record
-    case notNow
-    /// A call waits for its description: open "What was the call about?" (`url` is the call folder).
-    case describeCall
-    /// A source went silent mid-recording: System Settings → Sound.
     case openSoundSettings
-    /// Show the call (`url` is its folder) in the Calls window.
-    case openCall
-    /// System audio goes through ScreenCaptureKit (the tap is off): Privacy → Screen & System Audio Recording.
     case systemAudioPermission
-    /// The transcript is ready but the summary failed: the button makes it again (`url` is the call folder).
-    case resummarize
 
-    /// Notification button ("open" is covered by clicking the notification itself).
     var buttonTitle: String? {
         switch self {
-        case .open, .callPrompt, .openCall: return nil
+        case .open: return nil
         case .openLog: return L("Открыть журнал")
-        case .permissions: return L("Проверить разрешения")
-        case .reinstallEngine: return L("Переустановить движок")
-        case .downloadModel: return L("Скачать модель")
-        case .record: return L("Записать")
-        case .notNow: return L("Не сейчас")
-        case .describeCall: return L("Описать")
         case .openSoundSettings: return L("Настройки звука")
         case .systemAudioPermission: return L("Открыть настройки")
-        case .resummarize: return L("Обновить саммари")
-        }
-    }
-
-    /// What a click on the notification itself does (a button press runs its own action). Making the summary
-    /// again sends the text to the assistant, so it only happens from the button.
-    var clickAction: NotifyAction { self == .resummarize ? .openCall : self }
-
-    /// Buttons of this notification kind.
-    var buttons: [NotifyAction] {
-        switch self {
-        case .callPrompt: return [.record, .notNow]
-        default: return buttonTitle == nil ? [] : [self]
         }
     }
 
@@ -74,9 +37,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let c = UNUserNotificationCenter.current()
         c.delegate = self
         c.setNotificationCategories(Set(NotifyAction.allCases.map { a in
-            let actions = a.buttons.compactMap { b in
-                b.buttonTitle.map { UNNotificationAction(identifier: b.rawValue, title: $0, options: b == .notNow ? [] : [.foreground]) }
-            }
+            let actions = a.buttonTitle.map {
+                [UNNotificationAction(identifier: a.rawValue, title: $0, options: [.foreground])]
+            } ?? []
             return UNNotificationCategory(identifier: a.category, actions: actions, intentIdentifiers: [])
         }))
         c.requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -96,13 +59,6 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
-    /// Take back a notification that is no longer true (the call ended, the call was described).
-    func remove(id: String) {
-        let c = UNUserNotificationCenter.current()
-        c.removeDeliveredNotifications(withIdentifiers: [id])
-        c.removePendingNotificationRequests(withIdentifiers: [id])
-    }
-
     // Show the banner even if the app is active.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -114,7 +70,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let info = response.notification.request.content.userInfo
         // A button press names its own action; a click on the notification uses the one it was posted with.
         let action = NotifyAction(rawValue: response.actionIdentifier)
-            ?? (info["action"] as? String).flatMap(NotifyAction.init(rawValue:))?.clickAction ?? .open
+            ?? (info["action"] as? String).flatMap(NotifyAction.init(rawValue:)) ?? .open
         let url = (info["url"] as? String).flatMap(URL.init(string:))
         guard response.actionIdentifier != UNNotificationDismissActionIdentifier else { return }
         await MainActor.run { self.onAction(action, url) }
@@ -126,17 +82,9 @@ func notify(_ title: String, _ text: String, action: NotifyAction = .open, url: 
     Notifier.shared.post(title, text, action: action, url: url)
 }
 
-/// call.json could not be written (full disk, folder gone). The recording's audio files are untouched.
-@MainActor
-func notifySaveFailure(_ dir: URL) {
-    notify(L("Не удалось сохранить данные звонка"),
-           L("Запись цела, но статус и ответы не записались в call.json. Проверь свободное место на диске. Папка: %@", dir.lastPathComponent),
-           action: .open, url: dir)
-}
-
-/// Short system sounds for recording. Sozvon itself isn't recorded (the tap and ScreenCaptureKit leave it out).
+/// Short system sounds for recording. The Core Audio tap excludes Sozvon itself.
 enum Sounds {
-    enum Kind { case start, stop, done, mark }
+    enum Kind { case start, stop, mark }
     static let key = "sounds"
     static var enabled: Bool {
         get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
@@ -147,12 +95,11 @@ enum Sounds {
         guard enabled else { return }
         // Without headphones the call's microphone would hear the chime and the other side would too
         // (a stop before hanging up included).
-        if k != .done, CallApps.inCall() { return }
+        if CallApps.inCall() { return }
         switch k {
         // Our own pair: two soft tones up to start, the same tones down to stop.
         case .start: bundled("record-start")
         case .stop: bundled("record-stop")
-        case .done: system("/System/Library/Sounds/Glass.aiff")
         case .mark: system("/System/Library/Sounds/Morse.aiff")
         }
     }
@@ -170,8 +117,16 @@ enum Sounds {
         let sound = id
         AudioServicesPlaySystemSoundWithCompletion(sound) { AudioServicesDisposeSystemSoundID(sound) }
     }
+}
 
-    static func trash() {
-        system("/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/dock/drag to trash.aif")
+extension CallApps {
+    /// A known call app is using the microphone right now (Zoom, Meet in a browser, Telegram, ...).
+    @MainActor
+    static func inCall() -> Bool {
+        let safari = !NSRunningApplication.runningApplications(withBundleIdentifier: safariBundleID).isEmpty
+        let own = ProcessInfo.processInfo.processIdentifier
+        return CoreAudioMicSource.activeClients().contains { c in
+            c.pid != own && CallApps.app(for: c, safariRunning: safari) != nil
+        }
     }
 }

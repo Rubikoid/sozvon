@@ -1,4 +1,4 @@
-// Selectable summary and transcript: the text one text view shows, what Copy puts on the clipboard, which
+// Selectable transcript: the text one text view shows, what Copy puts on the clipboard, which
 // paragraph a character belongs to, and when a click plays instead of selecting.
 
 import XCTest
@@ -6,31 +6,25 @@ import XCTest
 
 final class TranscriptTextTests: XCTestCase {
     private let lines = [
-        TranscriptLine(start: 3, speaker: "Anna", text: "Hi Sarah."),
-        TranscriptLine(start: 72, speaker: "Tom Baker", text: "Works for me. \u{2B50}"),
-        TranscriptLine(start: 0, speaker: "Speaker 2", text: "Ёлка 🎄 тут"),
+        TranscriptLine(start: 3, speaker: .init(name: "Anna", kind: .confirmed), text: "Hi Sarah."),
+        TranscriptLine(start: 72, speaker: .init(name: "Tom Baker", kind: .automatic), text: "Works for me."),
+        TranscriptLine(start: 0, speaker: .init(name: "Speaker 2", kind: .numbered(2)), text: "Ёлка 🎄 тут"),
     ]
 
-    private func doc(voiced: Set<String> = []) -> TextDoc {
-        TranscriptText.build([.other("## Расшифровка"), .line(lines[0]), .other("---"), .line(lines[1]), .line(lines[2])],
-                             me: "Anna", voiced: voiced)
+    private func doc() -> TextDoc {
+        TranscriptText.build(lines, starredLines: [1])
     }
 
-    func testShowsTimeNameAndTextWithoutTheStar() {
+    func testBookmarksAreMetadataNotTranscriptText() {
         let d = doc()
-        XCTAssertEqual(d.string, "Расшифровка\n\t0:03\tAnna: Hi Sarah.\n\t1:12\tTom Baker: Works for me.\n\t0:00\tSpeaker 2: Ёлка 🎄 тут")
-        XCTAssertEqual(d.paragraphs.map(\.kind), [
-            .heading,
-            .line(ordinal: 0, occurrence: 0, starred: false),
-            .line(ordinal: 1, occurrence: 0, starred: true),
-            .line(ordinal: 2, occurrence: 0, starred: false),
-        ], "--- is dropped")
+        XCTAssertEqual(d.string, "\t0:03\tAnna: Hi Sarah.\n\t1:12\tTom Baker: Works for me.\n\t0:00\tSpeaker 2: Ёлка 🎄 тут")
+        XCTAssertEqual(d.paragraphs.map(\.starred), [false, true, false])
     }
 
     func testCopyKeepsTheTranscriptFormat() {
         let d = doc()
         XCTAssertEqual(d.copyText(NSRange(location: 0, length: d.length)),
-                       "Расшифровка\n[0:03] Anna: Hi Sarah.\n[1:12] Tom Baker: Works for me.\n[0:00] Speaker 2: Ёлка 🎄 тут")
+                       "[0:03] Anna: Hi Sarah.\n[1:12] Tom Baker: Works for me.\n[0:00] Speaker 2: Ёлка 🎄 тут")
     }
 
     func testCopyOfPartOfALineIsJustThoseWords() {
@@ -58,11 +52,11 @@ final class TranscriptTextTests: XCTestCase {
         let d = doc()
         let ns = d.string as NSString
         XCTAssertEqual(d.paragraph(at: 0), 0)
-        XCTAssertEqual(d.paragraph(at: ns.range(of: "Hi").location), 1)
-        XCTAssertEqual(d.paragraph(at: ns.range(of: "1:12").location), 2)
-        XCTAssertEqual(d.paragraph(at: ns.range(of: "тут").location), 3)
+        XCTAssertEqual(d.paragraph(at: ns.range(of: "Hi").location), 0)
+        XCTAssertEqual(d.paragraph(at: ns.range(of: "1:12").location), 1)
+        XCTAssertEqual(d.paragraph(at: ns.range(of: "тут").location), 2)
         XCTAssertNil(d.paragraph(at: d.length + 5))
-        XCTAssertEqual(d.paragraph(forLine: 1), 2)
+        XCTAssertEqual(d.paragraph(forLine: 1), 1)
         XCTAssertNil(d.paragraph(forLine: 7))
     }
 
@@ -74,19 +68,18 @@ final class TranscriptTextTests: XCTestCase {
         XCTAssertNil(d.segment(containing: -1))
     }
 
-    func testUnconfirmedSpeakers() {
-        func roles(_ d: TextDoc) -> [TextDoc.Role] { d.segments.map(\.role).filter { if case .speaker = $0 { true } else { false } } }
-        XCTAssertEqual(roles(doc()), [.speaker(unconfirmed: false), .speaker(unconfirmed: true), .speaker(unconfirmed: false)],
-                       "the user and generic labels keep the label color")
-        XCTAssertEqual(roles(doc(voiced: ["tom baker"])), [.speaker(unconfirmed: false), .speaker(unconfirmed: false),
-                                                          .speaker(unconfirmed: false)])
-    }
-
-    func testEqualLinesCountOccurrences() {
-        let l = TranscriptLine(start: 5, speaker: "A", text: "ok")
-        let d = TranscriptText.build([.line(l), .line(l)], me: "", voiced: [])
-        XCTAssertEqual(d.paragraphs.map(\.kind), [.line(ordinal: 0, occurrence: 0, starred: false),
-                                                  .line(ordinal: 1, occurrence: 1, starred: false)])
+    func testSuggestionNeverBecomesTranscriptTextOnCopy() throws {
+        var sample = lines
+        sample[2].speaker.hasSuggestions = true
+        let d = TranscriptText.build(sample, starredLines: [])
+        let marker = (d.string as NSString).range(of: "\u{202F}?")
+        XCTAssertNotEqual(marker.location, NSNotFound)
+        XCTAssertEqual(d.copyText(marker), "")
+        XCTAssertEqual(d.copyText((d.string as NSString).range(of: "2\u{202F}?:")), "2:")
+        XCTAssertEqual(d.copyText(NSRange(location: 0, length: d.length)),
+                       doc().copyText(NSRange(location: 0, length: doc().length)))
+        let found = try XCTUnwrap(TranscriptFind.matches("🎄", in: sample.map(\.text)).first)
+        XCTAssertEqual(TranscriptText.range(of: found, lines: sample, in: d), (d.string as NSString).range(of: "🎄"))
     }
 
     func testFindMatchesMapToTheShownText() {
@@ -103,117 +96,10 @@ final class TranscriptTextTests: XCTestCase {
     }
 
     func testEmpty() {
-        let d = TranscriptText.build([], me: "", voiced: [])
+        let d = TranscriptText.build([], starredLines: [])
         XCTAssertEqual(d.string, "")
         XCTAssertEqual(d.copyText(NSRange(location: 0, length: 0)), "")
         XCTAssertNil(d.paragraph(at: 0))
-    }
-}
-
-final class SummaryTextTests: XCTestCase {
-    private let md = """
-    Intro with a [link](https://example.com).
-
-    ## Decisions
-    - Use **HMAC** in `X-Signature`
-    - Three retries
-    ### Detail
-    Plain line.
-
-    ## Action Items
-    - [ ] Anna: send the keys
-    - [x] check the docs
-    """
-
-    func testShowsTheSummaryAsText() {
-        let d = SummaryText.build(SummaryBlocks.split(md))
-        XCTAssertEqual(d.string, """
-        Intro with a link.
-        Decisions
-        •\tUse HMAC in X-Signature
-        •\tThree retries
-        Detail
-        Plain line.
-        Action Items
-        \tsend the keys
-        \tcheck the docs
-        """)
-        XCTAssertEqual(d.paragraphs.map(\.kind), [
-            .text(block: 0, line: .paragraph),
-            .title(block: 1),
-            .text(block: 1, line: .bullet(first: true, last: false)),
-            .text(block: 1, line: .bullet(first: false, last: true)),
-            .text(block: 1, line: .subheading),
-            .text(block: 1, line: .paragraph),
-            .title(block: 2),
-            .text(block: 2, line: .task(owner: "Anna", done: false)),
-            .text(block: 2, line: .task(owner: "", done: true)),
-        ])
-    }
-
-    func testCopyIsPlainTextWithBulletsAndTitles() {
-        let d = SummaryText.build(SummaryBlocks.split(md))
-        XCTAssertEqual(d.copyText(NSRange(location: 0, length: d.length)), """
-        Intro with a link.
-
-        Decisions
-        • Use HMAC in X-Signature
-        • Three retries
-        Detail
-        Plain line.
-
-        Action Items
-        - [ ] Anna: send the keys
-        - [x] check the docs
-        """)
-    }
-
-    func testCopyOfOneBlock() {
-        let d = SummaryText.build(SummaryBlocks.split(md))
-        XCTAssertEqual(d.copyText(SummaryText.range(ofBlock: 1, in: d)), """
-        Decisions
-        • Use HMAC in X-Signature
-        • Three retries
-        Detail
-        Plain line.
-        """)
-        XCTAssertEqual(d.copyText(SummaryText.range(ofBlock: 0, in: d)), "Intro with a link.")
-        XCTAssertEqual(SummaryText.range(ofBlock: 9, in: d), NSRange(location: NSNotFound, length: 0))
-    }
-
-    func testInlineMarkdownKeepsLinksAndEmphasis() {
-        let d = SummaryText.build(SummaryBlocks.split(md))
-        let ns = d.string as NSString
-        XCTAssertEqual(d.inlines.first { $0.link != nil }?.range, ns.range(of: "link"))
-        XCTAssertEqual(d.inlines.first { $0.link != nil }?.link, URL(string: "https://example.com"))
-        XCTAssertEqual(d.inlines.first { $0.style.contains(.bold) }?.range, ns.range(of: "HMAC"))
-        XCTAssertEqual(d.inlines.first { $0.style.contains(.code) }?.range, ns.range(of: "X-Signature"))
-    }
-
-    func testOnlyWebLinksStayClickable() {
-        func links(_ line: String) -> [URL] {
-            SummaryText.build([SummaryBlock(title: "", lines: [line])]).inlines.compactMap(\.link)
-        }
-        XCTAssertEqual(links("see [the doc](https://example.com/a?b=1)"), [URL(string: "https://example.com/a?b=1")!])
-        XCTAssertEqual(links("see [the doc](HTTP://example.com)"), [URL(string: "HTTP://example.com")!])
-        for bad in ["smb://evil.example/share", "file:///Applications/Calculator.app", "x-apple.systempreferences:com.apple.x",
-                    "ssh://evil.example", "javascript:alert(1)", "sozvon://settings", "/etc/passwd", "mailto:a@evil.example"] {
-            let d = SummaryText.build([SummaryBlock(title: "", lines: ["open [the notes](\(bad)) now, **really**"])])
-            XCTAssertEqual(d.inlines.compactMap(\.link), [], bad)
-            XCTAssertEqual(d.string, "open the notes now, really", "the text stays, as plain text")
-            XCTAssertEqual(d.inlines.count, 1, "emphasis is kept")
-        }
-        // A link whose text is an address must lead to that address.
-        XCTAssertEqual(links("join [https://zoom.us/j/8291](https://evil.example/j/8291)"), [])
-        XCTAssertEqual(links("join [zoom.us/j/8291](https://evil.example)"), [])
-        XCTAssertEqual(links("join [https://zoom.us/j/8291](https://zoom.us/j/8291?pwd=1)"), [URL(string: "https://zoom.us/j/8291?pwd=1")!])
-        XCTAssertEqual(links("join [www.zoom.us](https://zoom.us/j/1)"), [URL(string: "https://zoom.us/j/1")!])
-        XCTAssertEqual(links("version [v1.2](https://example.com/v1.2)"), [URL(string: "https://example.com/v1.2")!])
-    }
-
-    func testBrokenMarkdownStaysAsWritten() {
-        let d = SummaryText.build([SummaryBlock(title: "", lines: ["a **b"])])
-        XCTAssertEqual(d.string, "a **b")
     }
 }
 

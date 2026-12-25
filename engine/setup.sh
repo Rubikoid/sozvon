@@ -1,12 +1,9 @@
 #!/bin/bash
-# Installs the Sozvon engine into the data folder (default ~/Library/Application Support/Sozvon).
-# Run by the app on first launch and from the "Reinstall engine" menu item.
-# Can also be run by hand: engine/setup.sh <data-folder>
-# Safe to re-run: anything already downloaded is not downloaded again.
-# Only the Python environment here; models and markers are installed by install.py (which is testable).
+# Runs in the engine directory copied by Settings → Recognition.
+# Install the Python environment, then the selected model and diarization weights.
 set -euo pipefail
 
-DATA="${1:-$HOME/Library/Application Support/Sozvon}"
+DATA="${1:-$HOME/Library/Application Support/Sozvon Library/engine}"
 cd "$DATA"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 

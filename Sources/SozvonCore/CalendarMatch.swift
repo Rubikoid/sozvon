@@ -58,46 +58,4 @@ public enum CalendarMatch {
             return rank(a) < rank(b)
         }
     }
-
-    /// Attendee names without me (EventKit marks the current user): "Anna Petrova" as is, a bare email as its local part ("ivan.petrov").
-    public static func people(_ e: CalendarEvent) -> [String] {
-        var out: [String] = []
-        for a in e.attendees where !a.isMe {
-            var n = a.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if n.isEmpty || n.contains("@") {
-                let mail = n.contains("@") ? n : a.email
-                n = String(mail.split(separator: "@").first ?? "")
-            }
-            guard !n.isEmpty, !out.contains(n) else { continue }
-            out.append(n)
-        }
-        return out
-    }
-
-    /// Project for the event: the project title in the event title wins, then the most attendees
-    /// known in a project (first names compared). Nil when nothing matches.
-    public static func project(for e: CalendarEvent, in projects: [Project]) -> Project? {
-        let title = e.title.lowercased()
-        if let p = projects.first(where: { p in
-            [p.title, p.shortTitle].contains { t in t.count >= 3 && title.contains(t.lowercased()) }
-        }) { return p }
-        func first(_ s: String) -> String { s.split(separator: " ").first.map { $0.lowercased() } ?? "" }
-        let names = Set(people(e).map(first)).subtracting([""])
-        guard !names.isEmpty else { return nil }
-        let scored = projects.map { p in (p, Set(p.people.map(first)).intersection(names).count) }
-            .filter { $0.1 > 0 }
-        return scored.max { $0.1 < $1.1 }?.0
-    }
-
-    /// Fill the form from the event: topic and participants only where they are empty; the project when
-    /// the user has not typed anything during the recording (topic and names empty) and the event matches one.
-    public static func fill(_ info: CallInfo, from e: CalendarEvent, projects: [Project]) -> CallInfo {
-        var i = info
-        let untouched = info.topic.trimmingCharacters(in: .whitespaces).isEmpty
-            && info.names.trimmingCharacters(in: .whitespaces).isEmpty
-        if i.topic.trimmingCharacters(in: .whitespaces).isEmpty { i.topic = e.title.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if i.names.trimmingCharacters(in: .whitespaces).isEmpty { i.names = people(e).joined(separator: ", ") }
-        if untouched, let p = project(for: e, in: projects) { i.profile = p.slug }
-        return i
-    }
 }

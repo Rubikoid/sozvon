@@ -1,4 +1,4 @@
-// Shared test fixture: temporary data and calls folders via app defaults.
+// Shared test fixture: temporary data folder via app defaults.
 
 import Foundation
 import XCTest
@@ -7,14 +7,12 @@ import XCTest
 class TempDirTestCase: XCTestCase {
     var tmp: URL!
     var data: URL { tmp.appendingPathComponent("data") }
-    var calls: URL { tmp.appendingPathComponent("calls") }
 
     override func setUpWithError() throws {
         tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sozvon-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: calls, withIntermediateDirectories: true)
         // Like launch arguments (-engineDir …): they override saved defaults and aren't written to disk.
-        UserDefaults.standard.setVolatileDomain(["engineDir": data.path, "callsDir": calls.path,
+        UserDefaults.standard.setVolatileDomain(["engineDir": data.path,
                                                  "logsDir": tmp.appendingPathComponent("logs").path],
                                                 forName: UserDefaults.argumentDomain)
     }

@@ -1,0 +1,29 @@
+# Attribute words before grouping them into utterances
+
+For the redesigned call engine, retain track and word timing until speaker assignment: match timed words to the intervals in which each speaker was heard, then group them into readable utterances. Grouping by punctuation or silence first is simpler, but gives a whole phrase one speaker even when a second person supplied its last word. Speaker names are applied separately so that correcting a name does not require recognizing the audio again.
+
+The first version targets GigaAM v4 on MLX and Whisper. Compare both on the same annotated speaker changes, checking whether the short replies survive and who gets each word. Adapting GigaAM v3 and Parakeet is out of scope for this version.
+
+Keep a repeatable set of annotated recordings, starting with staged exchanges and adding real calls when available. Measure the existing pipeline first, then set numerical thresholds before evaluating a replacement. For each recognizer, report correct, wrong and unresolved word attributions separately, survival of short replies at rapid handoffs, and independent replies incorrectly removed as echo. Track missing words so that dropping difficult speech cannot look like better attribution. Switch only on measurable improvement in difficult cases without regression on ordinary calls. A synthetic run does not demonstrate quality on real calls.
+
+The first version handles calls recorded by Sozvon on the Mac, with microphone and system output captured separately. Importing an external recording with everyone mixed onto one track is a future use case, not a first-version requirement. Produce the transcript after recording stops, using the complete tracks. Neither live transcription nor live speaker identification is required for the first version; final attribution must work without either.
+
+For these calls, assume one local speaker: attribute independent microphone speech to the user, without requiring a saved voice sample. The echo rule below still applies. Distinguishing several people sharing the Mac's microphone is deferred: “microphone” describes the source of the audio, not a permanent synonym for the user's identity.
+
+Keep four manual speaker corrections distinct. Correcting a speaker’s [identity link](0002-recognize-voices-across-projects.md) updates their label throughout that call without moving words; reassigning selected words moves only those words to another speaker and regroups the affected utterances. Splitting creates a new speaker from selected speech, while merging combines two speakers who were actually one person; neither changes the global voice library by default, and none of these edits requires recognizing the audio again.
+
+A manual correction to word attribution refers to the speech at that moment in the recording, not a word index in one recognizer's output. On retranscription, keep the corrected speaker when the same utterance can be located reliably, even if the new text differs. If the reply is missing or cannot be separated from a neighbouring utterance, retain the correction for review at its original time rather than silently dropping it or applying it to the entire new phrase.
+
+At a turn boundary, if a word is clear but either adjacent speaker could have said it, show the word once in time order, attributed to neither (for example, “Anton or Boris: yes”). Do not invent a third speaker or attach the word to the more likely speaker by default. The reader can play that moment and optionally select the speaker; an unresolved word does not block the transcript.
+
+When speakers talk over each other on the system track, retain both utterances with overlapping timestamps if both can be transcribed and attributed. Show intelligible words of uncertain origin once with the candidate speakers; if one voice masks another, mark the overlap and retain only the words actually recognized. The first version does not attempt to isolate simultaneous voices into separate audio tracks.
+
+Recovery of missed short replies is best effort, not a release requirement. For a confidently detected speech interval without recognized words, try at most one local retry with brief context; if the words remain unclear, mark the interval as unintelligible and allow playback. Recovering text does not establish who said it. In the first version, users can correct recognized words and their attribution but cannot manually insert an entirely missed utterance.
+
+When the microphone repeats words heard on system output, text similarity alone is not grounds to remove the microphone occurrence. Show one utterance if the audio establishes echo, and both if it establishes an independent reply. If the audio is inconclusive, keep the microphone occurrence visible as “possible echo”, without presenting it as confirmed speech by the user.
+
+Review disputed passages in the transcript itself, not in a separate editor. Show how many remain and let the user step through them in recording order. Play each passage with about two seconds of context on either side. The user can choose a suggested speaker or another speaker, distinguish echo from an independent reply, or skip the passage. Skipped passages stay unresolved and available for later review.
+
+During review, let the user switch between the usual mix, the original microphone track before echo suppression, and the system output alone. Keep the playback position on the shared call timeline when switching, so the user can compare the same moment across tracks.
+
+When candidate speakers share a track, offer separate playback controls for the disputed passage and each candidate’s comparison excerpt. Choose clean, confidently attributed speech from elsewhere in the same call to preserve the recording conditions. This works for numbered speakers without a voice library match. Playing an excerpt does not add it to the voice library.

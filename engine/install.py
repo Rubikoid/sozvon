@@ -1,4 +1,4 @@
-"""Install engine models and markers: python install.py <data dir>. Called from setup.sh."""
+"""Install engine models: python install.py <data dir>. Called from setup.sh."""
 import sys
 from pathlib import Path
 

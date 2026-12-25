@@ -2,7 +2,6 @@
 // a glass capsule (Capsule design: `.cap`, 44 high, radius 18), a live waveform of voices (me in blue, the others in coral),
 // a timer and a stop button. When not recording, a small "Record" capsule (can be hidden in Settings);
 // states change with animation. Draggable, and the position is remembered.
-// When a call app takes the microphone, the idle capsule asks "A call is on in Zoom. Record?" (CallPrompt.swift).
 
 import AppKit
 import Combine
@@ -33,12 +32,6 @@ final class PanelModel: ObservableObject {
     /// "Important" marks in this recording, and a short highlight right after a press.
     @Published var marks = 0
     @Published var justMarked = false
-    /// "A call is on in Zoom. Record?" while Sozvon is idle; nil: no prompt.
-    @Published var callPrompt: String?
-    /// The prompt counts down to an automatic start (Settings: record by itself): seconds left.
-    @Published var startIn: Int?
-    /// The call is over and the recording stops by itself in this many seconds (Settings: stop after the call).
-    @Published var stopIn: Int?
     /// A short message instead of the waveform for a few seconds at the start of a recording.
     @Published var hint: String?
     /// The panel moved between mouse down and mouse up: that's a drag, not a click.
@@ -53,12 +46,6 @@ final class PanelModel: ObservableObject {
     var onStop: () -> Void = {}
     var onMark: () -> Void = {}
     var onHide: () -> Void = {}
-    var onPromptRecord: () -> Void = {}
-    var onPromptDismiss: () -> Void = {}
-    var onKeepRecording: () -> Void = {}
-
-    /// The call prompt replaces the idle "Record" capsule and the transcription status.
-    var showsPrompt: Bool { callPrompt != nil && (state == .idle || state == .processing) }
 
     struct Level: Equatable, Sendable { var mic: Float; var sys: Float }
 
@@ -183,51 +170,6 @@ struct CloseButton: View {
     }
 }
 
-/// "A call is on in Zoom. Record?" with "Record" and "Not now". Recording starts only on the press.
-struct CallPromptView: View {
-    let text: String
-    /// Counting down to an automatic start: the buttons read "Record now" and "Don't record".
-    var countdown = false
-    let record: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "phone.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(SZ.green)
-                .padding(.leading, 4)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(SZ.label)
-                .lineLimit(1)
-                .monospacedDigit()
-                .contentTransition(.numericText(countsDown: true))
-                .padding(.trailing, 6)
-            Button(action: record) {
-                HStack(spacing: 6) {
-                    SZWRecordDot(glow: false)
-                    Text(countdown ? L("Записать сейчас") : L("Записать")).font(.system(size: 12, weight: .semibold)).foregroundStyle(SZ.label)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(SZW.capsuleFill))
-                .overlay { SZTopHighlight(shape: Capsule(), color: SZW.capsuleEdge) }
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .help(L("Начать запись звонка"))
-            Button(action: dismiss) {
-                Text(countdown ? L("Не записывать") : L("Не сейчас")).font(.system(size: 12, weight: .medium)).foregroundStyle(SZ.label2)
-                    .padding(.trailing, 4)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L("Не предлагать, пока этот звонок не закончится"))
-        }
-    }
-}
 
 struct PanelView: View {
     @ObservedObject var m: PanelModel
@@ -253,14 +195,8 @@ struct PanelView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if m.showsPrompt, let text = m.callPrompt {
-                CallPromptView(text: text, countdown: m.startIn != nil,
-                               record: { m.click(m.onPromptRecord) }, dismiss: { m.click(m.onPromptDismiss) })
-                    .transition(.blurReplace)
-            } else {
-                content
-            }
-            if hover && m.state != .recording && !m.showsPrompt {
+            content
+            if hover && m.state != .recording {
                 CloseButton(action: { m.click(m.onHide) })
                     .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .trailing)),
                                             removal: .opacity))
@@ -286,8 +222,6 @@ struct PanelView: View {
         // Dragging is handed to the system in FloatingPanel (performDrag): see the mouse monitor there.
         .contentShape(Rectangle())
         .animation(.easeInOut(duration: 0.25), value: m.state)
-        .animation(.easeInOut(duration: 0.25), value: m.callPrompt)
-        .animation(.easeInOut(duration: 0.25), value: m.stopIn == nil)
         .animation(.easeInOut(duration: 0.25), value: m.hint)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: m.warning == nil)
         .fixedSize()
@@ -304,30 +238,7 @@ struct PanelView: View {
                 .foregroundStyle(SZ.label)
                 .contentTransition(.numericText())
                 .accessibilityLabel(L("Идёт запись %@", m.elapsed))
-            if let n = m.stopIn {
-                // The call is over: the recording stops by itself unless kept.
-                HStack(spacing: 8) {
-                    Image(systemName: "phone.down.fill")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(SZ.label2)
-                        .accessibilityHidden(true)
-                    Text(L("Стоп через %@ с", n))
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(SZ.label)
-                        .contentTransition(.numericText(countsDown: true))
-                    Button { m.click(m.onKeepRecording) } label: {
-                        Text(L("Продолжить")).font(.system(size: 12, weight: .semibold)).foregroundStyle(SZ.label)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(SZW.capsuleFill))
-                            .overlay { SZTopHighlight(shape: Capsule(), color: SZW.capsuleEdge) }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("Звонок закончился, но запись нужна дальше"))
-                }
-                .transition(.blurReplace)
-            } else if let hint = m.hint {
+            if let hint = m.hint {
                 Text(hint)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(SZ.label)
@@ -360,13 +271,14 @@ struct PanelView: View {
                 .padding(.trailing, 6)
                 .transition(.opacity)
         case .starting:
-            // Between the click and the first audio (permissions, ScreenCaptureKit): not "Record" any more,
-            // so a second click isn't silently ignored.
+            // Between the click and the first audio (permissions and opening the devices).
             SZWSpinner().padding(.leading, 4)
             Text(L("Запуск…"))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(SZ.label)
                 .padding(.trailing, 6)
+            StopButton(action: { m.click(m.onStop) })
+                .help(L("Отменить запуск"))
         case .processing:
             SZWSpinner().padding(.leading, 4)
             Text(L("Расшифровка…"))
@@ -422,7 +334,13 @@ final class FloatingPanel {
     /// Opacity when the pointer isn't over the panel.
     static let restingAlpha: CGFloat = 0.86  // .cap.rest
 
-    private var targetAlpha: CGFloat { model.hovering ? 1 : FloatingPanel.restingAlpha }
+    private var targetAlpha: CGFloat {
+        #if SOZVON_BACKGROUND_TESTS
+        0
+        #else
+        model.hovering ? 1 : FloatingPanel.restingAlpha
+        #endif
+    }
 
     /// Capsule corner radius: a soft rectangle, not fully rounded ends (`.cap` border-radius 18).
     static let cornerRadius: CGFloat = 18
@@ -517,17 +435,19 @@ final class FloatingPanel {
         // drag gesture lost a fast flick once the pointer left the capsule, and the capsule jumped back.
         // The press still reaches the buttons; m.click drops it if it turned into a drag.
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged]) { [weak self] e in
-            MainActor.assumeIsolated {
-                guard let self, let panel = self.panel, e.window === panel else { return e }
+            let dragged = MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, e.window === panel else { return false }
                 if e.type == .leftMouseDown {
                     self.downOrigin = panel.frame.origin
-                    self.downMouse = NSEvent.mouseLocation
-                    return e
+                    // A local test press on a click-through panel is unrelated to the user's cursor.
+                    self.downMouse = panel.ignoresMouseEvents ? nil : NSEvent.mouseLocation
+                    return false
                 }
-                guard PanelDrag.moved(self.downMouse, NSEvent.mouseLocation) else { return e }
+                guard PanelDrag.moved(self.downMouse, NSEvent.mouseLocation) else { return false }
                 panel.performDrag(with: e)
-                return nil
+                return true
             }
+            return dragged ? nil : e
         }
         model.wasDragged = { [weak self] in
             MainActor.assumeIsolated {
@@ -557,11 +477,15 @@ final class FloatingPanel {
         fit()
         guard !visible else { return }
         visible = true
+        #if SOZVON_BACKGROUND_TESTS
+        BackgroundTestWindow.present(panel)
+        #else
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.25
             panel.animator().alphaValue = targetAlpha
         }
+        #endif
     }
 
     func hide() {
@@ -579,11 +503,8 @@ final class FloatingPanel {
 
     /// Show or hide based on settings and the current state.
     func sync() {
-        let active = model.state != .idle || model.callPrompt != nil
-        // A countdown to an automatic start or stop is always on screen, even with the panel turned off:
-        // a notification can be denied or hidden by Focus, and this must not happen unseen.
-        let counting = model.startIn != nil || model.stopIn != nil
-        if counting || (FloatingPanel.enabled && (active || FloatingPanel.showWhenIdle)) { show() } else { hide() }
+        let active = model.state != .idle
+        if FloatingPanel.enabled && (active || FloatingPanel.showWhenIdle) { show() } else { hide() }
     }
 
     /// Fit the size to the content, keeping the horizontal center.
@@ -591,7 +512,8 @@ final class FloatingPanel {
         guard let panel, let host else { return }
         // Being dragged: a resize now would animate the window back to where the drag started. Try again
         // once the button is up.
-        if NSEvent.pressedMouseButtons & 1 != 0, panel.frame.insetBy(dx: -40, dy: -40).contains(NSEvent.mouseLocation) {
+        if !panel.ignoresMouseEvents, NSEvent.pressedMouseButtons & 1 != 0,
+           panel.frame.insetBy(dx: -40, dy: -40).contains(NSEvent.mouseLocation) {
             guard !fitPending else { return }
             fitPending = true
             mainAfter(0.25) { [weak self] in

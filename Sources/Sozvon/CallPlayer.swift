@@ -22,6 +22,18 @@ final class PlayingLine: ObservableObject {
 @MainActor
 final class CallPlayer: ObservableObject {
     static let rates: [Float] = [1, 1.5, 2]
+    enum AudioSelection: String, CaseIterable, Identifiable {
+        case mix, mic, system
+
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .mix: return L("Микс")
+            case .mic: return L("Исходный микрофон")
+            case .system: return AudioSource.system.title
+            }
+        }
+    }
 
     @Published private(set) var time: Double = 0
     @Published private(set) var duration: Double = 0
@@ -29,6 +41,8 @@ final class CallPlayer: ObservableObject {
     @Published private(set) var ready = false
     /// The tracks could not be read: the bar says so instead of waiting forever.
     @Published private(set) var failed = false
+    @Published private(set) var unreadableTracks: Set<URL> = []
+    @Published private(set) var audioSelection: AudioSelection = .mix
     @Published var rate: Float = 1 {
         didSet {
             player?.defaultRate = rate
@@ -37,7 +51,9 @@ final class CallPlayer: ObservableObject {
     }
     let line = PlayingLine()
 
-    private let dir: URL
+    private typealias Source = (url: URL, offset: Double)
+    private let tracks: [LibraryTrack]
+    private let timelineDuration: Double
     private var player: AVPlayer?
     private var observer: Any?
     private var loading: Task<Void, Never>?
@@ -49,16 +65,24 @@ final class CallPlayer: ObservableObject {
     private var seekGeneration = 0
     private var seeking = false
     /// A line clicked before the mix was ready: played from there as soon as it is.
-    private var queuedStart: Double?
+    private var queuedStart: (time: Double, play: Bool)?
+    private var rangeEnd: Double?
 
-    init(dir: URL) { self.dir = dir }
+    init(tracks: [LibraryTrack]) {
+        self.tracks = tracks
+        timelineDuration = tracks.map { $0.offset + $0.duration }.max() ?? 0
+    }
 
     /// Build the mix on first need (opening the transcript); cheap, nothing is decoded up front.
     func prepare() {
         guard player == nil, loading == nil else { return }
-        loading = Task { [weak self, dir] in
-            let comp = await Self.composition(dir)
+        let sources = tracks.filter { track in
+            track.available && (audioSelection == .mix || track.source.rawValue == audioSelection.rawValue)
+        }.map { (url: $0.url, offset: $0.offset) }
+        loading = Task { [weak self, timelineDuration] in
+            let (comp, unreadable) = await Self.composition(sources, timelineDuration: timelineDuration)
             guard let self, !Task.isCancelled else { return }
+            self.unreadableTracks = unreadable
             guard let comp else {
                 // Nothing to play: drop a queued click and its highlight.
                 self.queuedStart = nil
@@ -75,40 +99,50 @@ final class CallPlayer: ObservableObject {
             p.defaultRate = self.rate
             self.player = p
             self.duration = comp.duration.seconds.isFinite ? comp.duration.seconds : 0
-            self.observer = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
+            self.observer = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
                 MainActor.assumeIsolated { self?.tick(t.seconds) }
             }
             self.ready = true
-            if let t = self.queuedStart {
+            if let target = self.queuedStart {
                 self.queuedStart = nil
-                self.seek(t)
-                self.toggle()
+                self.seek(target.time)
+                if target.play { self.startPlayback() }
             }
         }
     }
 
-    /// The engine's levelled listening file, one track at offset 0, when there is one; otherwise the mic and system
-    /// tracks at their offsets (TrackOffsets, as in the engine; the cleaned mic is already aligned). nil: nothing readable.
-    private static func composition(_ dir: URL) async -> AVMutableComposition? {
-        let offsets = TrackOffsets(TrackOffsets.times(of: dir))
-        for plan in CallPlayback.plans(in: dir, offsets: offsets) {
-            let comp = AVMutableComposition()
-            for source in plan {
-                let asset = AVURLAsset(url: dir.appendingPathComponent(source.name))
-                guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
-                      let range = try? await track.load(.timeRange),
-                      let out = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-                else { continue }
-                try? out.insertTimeRange(range, of: track, at: CMTime(seconds: max(0, source.offset), preferredTimescale: 48000))
+    /// Mix the selected tracks, preserving the recorded offset of each usable source.
+    private static func composition(_ sources: [Source], timelineDuration: Double) async -> (AVMutableComposition?, Set<URL>) {
+        var unreadable: Set<URL> = []
+        let comp = AVMutableComposition()
+        for source in sources {
+            let asset = AVURLAsset(url: source.url)
+            guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let range = try? await track.load(.timeRange), range.duration.seconds > 0,
+                  let out = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { unreadable.insert(source.url); continue }
+            do {
+                try out.insertTimeRange(range, of: track, at: CMTime(seconds: max(0, source.offset), preferredTimescale: 48000))
+            } catch {
+                comp.removeTrack(out)
+                unreadable.insert(source.url)
             }
-            if !comp.tracks.isEmpty { return comp }
         }
-        return nil
+        if !comp.tracks.isEmpty {
+            let end = CMTime(seconds: timelineDuration, preferredTimescale: 48000)
+            if end > comp.duration { comp.insertEmptyTimeRange(CMTimeRange(start: comp.duration, end: end)) }
+            return (comp, unreadable)
+        }
+        return (nil, unreadable)
     }
 
     private func tick(_ t: Double) {
         guard let player, !scrubbing, !seeking else { return }
         if t.isFinite { time = t }
+        if let end = rangeEnd, time >= end {
+            rangeEnd = nil
+            pause()
+        }
         let playing = player.rate != 0
         if playing != isPlaying { isPlaying = playing }
         updateLine()
@@ -126,11 +160,16 @@ final class CallPlayer: ObservableObject {
             isPlaying = false
         } else {
             if duration > 0, time >= duration - 0.25 { seek(0) }
-            started = true
-            player.playImmediately(atRate: rate)
-            isPlaying = true
-            updateLine()
+            startPlayback()
         }
+    }
+
+    private func startPlayback() {
+        guard let player else { return }
+        started = true
+        player.playImmediately(atRate: rate)
+        isPlaying = true
+        updateLine()
     }
 
     func seek(_ t: Double) {
@@ -152,20 +191,48 @@ final class CallPlayer: ObservableObject {
         }
     }
 
+    /// Locate a library word or citation without starting playback, including while the mix loads.
+    func cue(_ position: Double) {
+        started = true
+        if player == nil { queuedStart = (max(0, position), false) }
+        seek(position)
+    }
+
     /// A click on a transcript line: jump there and play. Before the mix is ready the click is queued
     /// (the line stays highlighted) and applied at the end of prepare().
     func play(from t: Double) {
+        rangeEnd = nil
+        playAt(t)
+    }
+
+    func play(range: ClosedRange<Double>) {
+        rangeEnd = range.upperBound
+        playAt(range.lowerBound)
+    }
+
+    private func playAt(_ t: Double) {
         guard !failed else { return }
         started = true
         guard player != nil else {
-            queuedStart = max(0, t)
+            queuedStart = (max(0, t), true)
             time = max(0, t)
             updateLine()
             prepare()
             return
         }
         seek(t)
-        if !isPlaying { toggle() }
+        if !isPlaying { startPlayback() }
+    }
+
+    func selectAudio(_ selection: AudioSelection) {
+        guard selection != audioSelection else { return }
+        let target = queuedStart ?? (time, isPlaying)
+        let end = rangeEnd
+        stop()
+        audioSelection = selection
+        queuedStart = target
+        rangeEnd = end
+        prepare()
     }
 
     /// Jump back or forward by a few seconds (the -15 / +15 buttons).
@@ -197,8 +264,12 @@ final class CallPlayer: ObservableObject {
         player = nil
         ready = false
         failed = false
+        unreadableTracks = []
         isPlaying = false
         queuedStart = nil
+        rangeEnd = nil
+        seekGeneration += 1
+        seeking = false
     }
 }
 

@@ -6,17 +6,14 @@
 
 import Foundation
 
-/// Recording in progress: folder, start time and what has already
-/// been said about the call ("Project and Participants").
 public struct RecordingSession: Equatable, Sendable {
-    public let dir: URL
+    public let capture: CallLibrary.Capture
     public let startedAt: Date
-    public var info: CallInfo
+    public var dir: URL { capture.directory }
 
-    public init(dir: URL, startedAt: Date, info: CallInfo) {
-        self.dir = dir
+    public init(capture: CallLibrary.Capture, startedAt: Date) {
+        self.capture = capture
         self.startedAt = startedAt
-        self.info = info
     }
 
     /// "12:34" or "1:02:03" since the recording started.
@@ -114,15 +111,6 @@ public struct RecordingMachine: Sendable {
         return true
     }
 
-    /// Change the call details during recording.
-    @discardableResult
-    public mutating func updateInfo(_ info: CallInfo) -> Bool {
-        guard case .recording(var s) = state else { return false }
-        s.info = info
-        state = .recording(s)
-        return true
-    }
-
     /// Stop: the `finalize` task finishes writing the files from here. Returns the session.
     @discardableResult
     public mutating func stop(finalize: Task<Void, Never>) -> RecordingSession? {
@@ -131,11 +119,11 @@ public struct RecordingMachine: Sendable {
         return s
     }
 
-    /// Files closed, call.json written.
+    /// Files closed; a failed catalogue write must not announce a saved call.
     @discardableResult
-    public mutating func finalized() -> Bool {
+    public mutating func finalized(saved: Bool = true) -> Bool {
         guard case .stopping(let s, _) = state else { return false }
-        state = .saved(dir: s.dir)
+        state = saved ? .saved(dir: s.dir) : .idle
         return true
     }
 
