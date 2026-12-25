@@ -7,7 +7,7 @@ public enum CallMarks {
     public static let minGap = 5.0
 
     /// Capture clock times of the presses → seconds from the call start. The call starts at the earlier
-    /// track (the engine's t0, `tracks.delays`); a press before any audio counts as second 0.
+    /// track; a press before any audio counts as second 0.
     public static func offsets(_ hostTimes: [Double], audio: AudioTimes) -> [Double] {
         let starts = [audio.micStart, audio.systemStart].compactMap { $0 }
         guard let t0 = starts.min() else { return [] }

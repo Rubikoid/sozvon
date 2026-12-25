@@ -1,6 +1,7 @@
 """Memory between stages: what MLX and torch keep for reuse is given back (a 75-minute call held 17 GB)."""
 import sys
 import types
+import weakref
 
 import numpy as np
 import pytest
@@ -58,12 +59,20 @@ class FakeAnnotation:
 
 
 def test_diarization_gives_torch_memory_back(monkeypatch):
-    released = []
-    monkeypatch.setattr(diarize, "load_pipeline", lambda: (lambda wave, **kw: FakeAnnotation()))
+    pipelines = weakref.WeakSet()
+    remaining = []
+
+    def load():
+        def pipeline(wave):
+            return FakeAnnotation()
+        pipelines.add(pipeline)
+        return pipeline
+
+    monkeypatch.setattr(diarize, "load_pipeline", load)
     monkeypatch.setattr(diarize, "load_waveform", lambda path: {})
-    monkeypatch.setattr(diarize, "release_memory", lambda: released.append(1))
+    monkeypatch.setattr(diarize, "release_memory", lambda: remaining.append(len(pipelines)))
     assert diarize.run("a.wav") == []
-    assert released == [1]
+    assert remaining == [0]
 
 
 def test_diarization_gives_memory_back_on_failure(monkeypatch):
@@ -192,22 +201,6 @@ def test_diarization_gets_the_track_without_a_second_copy(monkeypatch):
     assert wave["waveform"].shape == (1, 1600) and np.shares_memory(wave["waveform"].numpy(), x)
 
 
-def test_the_diarization_pipeline_is_dropped(monkeypatch):
-    from sozvon_engine import diarize
-    monkeypatch.setattr(diarize, "_pipeline", object())
-    freed = []
-    monkeypatch.setattr(diarize, "release_memory", lambda: freed.append(True))
-    diarize.unload()
-    assert diarize._pipeline is None and freed == [True]
-
-
-def test_dropping_a_pipeline_that_was_never_loaded_does_not_touch_torch(monkeypatch):
-    from sozvon_engine import diarize
-    monkeypatch.setattr(diarize, "_pipeline", None)
-    monkeypatch.setattr(diarize, "release_memory", lambda: pytest.fail("torch is heavy to import for nothing"))
-    diarize.unload()
-
-
 # pyannote's own batches (32 ten-second windows) keep 4 GB on the GPU for a 75-minute track; in batches of 8
 # the same turns come out of 1.3 GB, about a tenth slower (measured on a real call, same result to the turn).
 
@@ -231,9 +224,7 @@ def test_diarization_runs_in_small_batches(monkeypatch, data):
     monkeypatch.setitem(sys.modules, "torch", torch)
     monkeypatch.setitem(sys.modules, "pyannote", types.ModuleType("pyannote"))
     monkeypatch.setitem(sys.modules, "pyannote.audio", pa)
-    monkeypatch.setattr(diarize, "_pipeline", None)
     monkeypatch.setattr(diarize, "available", lambda: True)
     assert diarize.load_pipeline() is made
     assert (made.embedding_batch_size, made.segmentation_batch_size) == (diarize.BATCH, diarize.BATCH)
     assert diarize.BATCH < 32
-    monkeypatch.setattr(diarize, "_pipeline", None)

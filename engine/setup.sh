@@ -16,7 +16,7 @@ if [ "$(uname -m)" != "arm64" ]; then
   exit 1
 fi
 
-# Corporate networks (docs/CORPORATE.md). Network keys from .env in the data folder, because an
+# Network keys from .env in the data folder, because an
 # app opened from Finder does not see the shell environment; the environment wins. Only these keys,
 # never the rest of .env (tokens, passwords).
 env_key() { [ -f .env ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" .env | tail -1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
@@ -79,5 +79,5 @@ step "$(t "Подключаю ffmpeg" "Setting up ffmpeg")"
 FF=$(.venv/bin/python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
 ln -sf "$FF" .venv/bin/ffmpeg
 
-# Models (models.json, pinned revisions), diarization, .venv-lock and .installed markers.
+# Pinned recognition and diarization models.
 PYTHONWARNINGS=ignore .venv/bin/python install.py "$DATA"

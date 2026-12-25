@@ -1,9 +1,7 @@
 """Speaker diarization (pyannote speaker-diarization-3.1).
 
-The installer puts the models in <data>/hf-cache (no Hugging Face token needed); with HF_TOKEN
-you can download them yourself. The pipeline loads on demand and is released between stages: torch
-is heavy. Voices here are anonymous: numbered by order of first appearance, names and labels
-are up to the caller.
+The installer puts the models in <data>/hf-cache. One worker processes the system track
+and releases the pipeline before computing speaker embeddings. Swift assigns speaker names.
 """
 from . import audio, config, i18n, paths
 
@@ -12,7 +10,6 @@ PIPELINE = "pyannote/speaker-diarization-3.1"
 # the same turns out of 1.3 GB, about a tenth slower (the allocator's watermark and emptying its cache between
 # batches change nothing: the memory is the batch itself).
 BATCH = 8
-_pipeline = None
 
 
 class DiarizationUnavailable(RuntimeError):
@@ -25,9 +22,6 @@ def available() -> bool:
 
 
 def load_pipeline():
-    global _pipeline
-    if _pipeline is not None:
-        return _pipeline
     if not available():
         raise DiarizationUnavailable(i18n.t("err_no_pyannote"))
     settings = config.load()
@@ -38,7 +32,6 @@ def load_pipeline():
     pipeline = Pipeline.from_pretrained(PIPELINE, token=settings.hf_token or None)
     pipeline.embedding_batch_size = pipeline.segmentation_batch_size = BATCH
     pipeline.to(torch.device("mps" if torch.backends.mps.is_available() else "cpu"))
-    _pipeline = pipeline
     return pipeline
 
 
@@ -67,26 +60,13 @@ def release_memory() -> None:
         pass
 
 
-def unload() -> None:
-    """Drop the pipeline once the voices are told apart: it loads again in seconds if needed, and until then
-    the summary and the listening file do not carry it."""
-    global _pipeline
-    if _pipeline is None:         # never loaded: torch is not imported for nothing
-        return
-    _pipeline = None
-    release_memory()
-
-
-def run(path, num_speakers=None) -> list:
+def run(path) -> list:
     """-> [(start, end, raw_label)] who spoke when."""
     pipeline = load_pipeline()
     try:
-        wave = load_waveform(path)
-        try:
-            output = pipeline(wave, num_speakers=num_speakers) if num_speakers else pipeline(wave)
-        finally:
-            del wave              # the track itself, before the cache is given back
+        output = pipeline(load_waveform(path))
     finally:
+        del pipeline
         release_memory()
     # pyannote>=4 wraps the result in DiarizeOutput, older versions return an Annotation.
     annotation = getattr(output, "speaker_diarization", output)

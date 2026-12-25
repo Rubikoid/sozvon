@@ -6,7 +6,6 @@ from .i18n import t
 
 EMBEDDING = "pyannote/wespeaker-voxceleb-resnet34-LM"
 DIM = 256
-# What a record's "model" says about its embedding. A record without the field is of this model.
 MODEL = f"{EMBEDDING.split('/')[-1]}/{DIM}"
 MAX_SPEECH = 60.0        # seconds of speech embedded for one voice (longest clean pieces first)
 MIN_MATCH_SPEECH = 2.0   # seconds of clean speech a cluster needs to be matched at all
@@ -29,7 +28,7 @@ def speech_pieces(x: np.ndarray, sr: int = audio.SR) -> list:
     if len(x) == 0:
         return []
     peak = float(np.percentile(np.abs(x), 99.5))
-    if 1e-4 < peak < 0.1:  # a quiet track: level it like tracks.boost before the energy threshold
+    if 1e-4 < peak < 0.1:  # level a quiet track before the energy threshold
         x = np.clip(x * min(0.5 / peak, 31.6), -1.0, 1.0)
     frame = int(sr * 0.03)
     n = len(x) // frame
@@ -166,20 +165,12 @@ def _limit(pieces: list, limit: float = MAX_SPEECH, sr: int = audio.SR) -> list:
     return out
 
 
-def cluster_vectors(path, diar: list, known: dict | None = None) -> dict:
-    """{raw label: embedding, or None for a cluster with too little clean speech} of one track's clusters.
-
-    known: what this run has embedded so far, by (track, raw label). It is read and filled in, so one voice
-    is embedded once however many steps compare it.
-    """
-    known = {} if known is None else known
+def cluster_vectors(path, diar: list) -> dict:
+    """One embedding per label, or None for a cluster with too little clean speech."""
     out = {}
     for label in dict.fromkeys(lab for *_, lab in diar):
-        key = (str(path), label)
-        if key not in known:
-            pieces = _limit(speech_of_spans(path, longest(clean_spans(diar, label))))
-            known[key] = embed(pieces) if seconds_of(pieces) >= MIN_MATCH_SPEECH else None
-        out[label] = known[key]
+        pieces = _limit(speech_of_spans(path, longest(clean_spans(diar, label))))
+        out[label] = embed(pieces) if seconds_of(pieces) >= MIN_MATCH_SPEECH else None
     return out
 
 

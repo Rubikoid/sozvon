@@ -134,7 +134,7 @@ final class MenuController: NSObject, NSMenuDelegate {
         }
         if !s.engineReady { add(L("Завершить настройку…"), "arrow.down.circle.dotted", actions.showSetup) }
         menu.addItem(.separator())
-        if s.pendingInfo > 0, !s.recording.isCapturing, !s.recording.isStarting {
+        if s.pendingInfo > 0, s.recording.canBegin {
             add(L("Ждут описания: %@", s.pendingInfo), "text.bubble", actions.describePending)
         }
         add(L("Звонки…"), "list.bullet.rectangle", key: "l", actions.showCalls)

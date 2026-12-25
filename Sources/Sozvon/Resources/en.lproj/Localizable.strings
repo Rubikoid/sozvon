@@ -6,13 +6,12 @@
 "Українська" = "Ukrainian";
 "Определять сам" = "Detect automatically";
 "Их не слышно %@" = "Can't hear them %@";
-"Остановить и расшифровать" = "Stop and Transcribe";
 "Расшифровка…" = "Transcribing…";
 "Записать" = "Record";
 "Начать запись звонка" = "Start recording the call";
 "Скрыть панель (вернуть: меню Sozvon → Плавающая панель)" = "Hide panel (bring it back: Sozvon menu → Floating Panel)";
 
-/* Setup */
+/* Models and permissions */
 "Установить" = "Install";
 "Пропустить" = "Skip";
 "Саммари" = "Summary";
@@ -42,8 +41,6 @@
 "Сохранить" = "Save";
 "Проектов пока нет" = "No projects yet";
 
-/* Settings */
-
 /* Menu */
 "Sozvon: идёт запись %@" = "Sozvon: recording %@";
 "Нужна настройка" = "Setup needed";
@@ -68,11 +65,10 @@
 "Модель распознавания" = "Speech Model";
 "Распознавание" = "Recognition";
 
-/* Settings v2 */
+/* Settings */
 "Показывать панель и без записи" = "Show panel when not recording";
 "Основные" = "General";
 
-/* Languages */
 "Скрыть панель" = "Hide Panel";
 
 /* Calls window */
@@ -109,7 +105,6 @@
 
 "Проверить" = "Check";
 "Тебя не слышно %@" = "Can't hear you %@";
-"Записано" = "Saved";
 "В очереди" = "Queued";
 
 /* Состояние движка и итоги расшифровки */
@@ -136,7 +131,7 @@
 "Не сейчас" = "Not Now";
 "Ждут описания: %@" = "Waiting for Description: %@";
 
-/* Calls window: player, transcript edits, import, Reminders */
+/* Calls window: player, transcript edits and import */
 "Пауза" = "Pause";
 "Слушать" = "Play";
 "Скорость" = "Speed";
@@ -202,10 +197,7 @@
 "О чём говорили, двумя словами" = "What it was about, in a few words";
 "Названия, термины, имена" = "Names, terms, products";
 "HMAC, invoice.paid, песочница" = "HMAC, invoice.paid, sandbox";
-"Записано · %@ мин" = "Recorded · %@ min";
 "Идёт запись %@" = "Recording %@";
-/* Setup assistant (design) */
-"Без саммари" = "No summaries";
 "Голос" = "Voice";
 "скачана" = "downloaded";
 "Действия с заметкой" = "Note Actions";
@@ -231,13 +223,7 @@
 /* About */
 "О программе" = "About";
 "Версия %@" = "Version %@";
-"Что нового" = "What's new";
-"Список изменений" = "Release notes";
-"Ссылки" = "Links";
-"Сайт" = "Website";
-"Документация" = "Documentation";
-"Открыть" = "Open";
-"Исходный код" = "Source code";
+"Исходный проект" = "Original project";
 "Лицензия" = "License";
 
 /* Call start and end */
@@ -245,10 +231,9 @@
 "Напоминать сказать о записи" = "Remind me to say the call is recorded";
 "Скажи собеседникам, что идёт запись" = "Tell the others this call is recorded";
 "Выбрать папку…" = "Choose Folder…";
-"Звонок" = "Call";
 "Без саммари" = "No summary";
 
-/* Diagnostics */
+/* Call library */
 "Версии" = "Versions";
 
 "Не удалось сохранить данные звонка" = "Couldn't Save the Call Data";
@@ -401,7 +386,6 @@
 "Голоса…" = "Voices…";
 "Словарь" = "Vocabulary";
 "Термины и замены" = "Terms and Replacements";
-"Включи %@ в разделе «Только запись системного аудио»" = "Enable %@ in “System Audio Recording Only”";
 "Проект хранит контекст, термины и замены для звонков." = "A project keeps context, terms and replacements for its calls.";
 "Раздел библиотеки" = "Library Section";
 "Динамик" = "Speaker";

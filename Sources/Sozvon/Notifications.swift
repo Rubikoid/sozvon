@@ -126,7 +126,7 @@ extension CallApps {
         let safari = !NSRunningApplication.runningApplications(withBundleIdentifier: safariBundleID).isEmpty
         let own = ProcessInfo.processInfo.processIdentifier
         return CoreAudioMicSource.activeClients().contains { c in
-            c.pid != own && CallApps.app(for: c, safariRunning: safari) != nil
+            c.pid != own && CallApps.contains(c, safariRunning: safari)
         }
     }
 }

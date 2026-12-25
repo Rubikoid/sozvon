@@ -82,7 +82,6 @@ def inference(request):
         pipeline = paths.engine_dir().pyannote_cache
         revision = sorted(path.name for path in (pipeline / "snapshots").glob("*") if path.is_dir())
         turns = diarize.run(system["path"])
-        diarize.unload()
         intervals = [dict(source="system", start=start, end=end, label=label) for start, end, label in turns]
         result = dict(words=[], intervals=intervals)
         try:

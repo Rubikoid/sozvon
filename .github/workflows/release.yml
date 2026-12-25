@@ -72,9 +72,7 @@ jobs:
           export VERSION="${VERSION#v}"
           export BUILD_NUMBER="$VERSION"
           ./build.sh dmg
-          # Sozvon.dmg without a version: stable link releases/latest/download/Sozvon.dmg for the site and README
-          cp build/Sozvon.dmg "build/Sozvon-$VERSION.dmg"
-          shasum -a 256 "build/Sozvon-$VERSION.dmg" > "build/Sozvon-$VERSION.dmg.sha256"
+          (cd build && shasum -a 256 Sozvon.dmg > Sozvon.dmg.sha256)
 
       - name: GitHub Release
         env:
@@ -84,18 +82,15 @@ jobs:
           V="${GITHUB_REF_NAME#v}"
           FLAGS=""
           [ "$SIGNED" = "true" ] || FLAGS="--prerelease"
-          # Notes: how to install, then this version's section of CHANGELOG.md.
           {
             echo "**Download [Sozvon.dmg](https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Sozvon.dmg)**, open it and drag Sozvon to Applications. macOS 15 or later on Apple silicon (M1 or newer)."
             echo
-            SHA="$(cut -d' ' -f1 "build/Sozvon-$V.dmg.sha256")"
+            SHA="$(cut -d' ' -f1 build/Sozvon.dmg.sha256)"
             if [ "$SIGNED" = "true" ]; then
               echo "Signed with a Developer ID and notarized by Apple. SHA-256: \`$SHA\`"
             else
               echo "Pre-release build: NOT signed with a Developer ID and NOT notarized by Apple, so Gatekeeper blocks it on first launch. SHA-256: \`$SHA\`"
             fi
-            echo
-            awk -v v="## $V" '$0 == v {on=1; next} /^## / && on {exit} on' CHANGELOG.md
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" build/Sozvon.dmg build/Sozvon-$V.dmg build/Sozvon-$V.dmg.sha256 \
+          gh release create "$GITHUB_REF_NAME" build/Sozvon.dmg build/Sozvon.dmg.sha256 \
             --title "Sozvon $V" --notes-file "$RUNNER_TEMP/notes.md" $FLAGS

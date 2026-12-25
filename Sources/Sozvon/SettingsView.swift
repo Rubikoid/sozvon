@@ -217,33 +217,26 @@ struct AboutPane: View {
                 .padding(.vertical, 4)
             }
 
-            Section(L("Ссылки")) {
-                LabeledContent(L("Сайт")) { Link(String("able1991.github.io/sozvon"), destination: URL(string: "https://able1991.github.io/sozvon/")!) }
-                LabeledContent(L("Документация")) { Link(L("Открыть"), destination: Self.docsURL) }
-                LabeledContent(L("Исходный код")) { Link(String("GitHub"), destination: URL(string: "https://github.com/\(AppVersion.repo)")!) }
-                LabeledContent(L("Что нового")) { Link(L("Список изменений"), destination: AppVersion.releasesURL) }
+            Section {
+                LabeledContent(L("Исходный проект")) {
+                    Link("Able1991/sozvon", destination: URL(string: "https://github.com/Able1991/sozvon")!)
+                }
                 LabeledContent(L("Лицензия")) { Text(verbatim: "MIT").foregroundStyle(.secondary) }
             }
         }
         .formStyle(.grouped)
     }
 
-    /// The docs in the interface language (the English half starts at #en).
-    static var docsURL: URL {
-        let en = Bundle.main.preferredLocalizations.first == "en"
-        return URL(string: "https://able1991.github.io/sozvon/docs.html" + (en ? "#en" : ""))!
-    }
-
     /// "1.4.2 (318)": the version and the build number (only when they differ).
-    static var version: String {
+    private static var version: String {
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        return build.isEmpty || build == AppVersion.current ? AppVersion.current : "\(AppVersion.current) (\(build))"
+        return build.isEmpty || build == current ? current : "\(current) (\(build))"
     }
 }
 
 /// "Permissions": what a recording needs from macOS, with a way to ask for each or open its switch.
 struct PermissionsSection: View {
-    var appName: String? = nil
     @StateObject private var p = RecordingPermissions()
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -252,10 +245,7 @@ struct PermissionsSection: View {
             row(L("Микрофон"), L("Твой голос"), ok: p.mic) {
                 Button(L("Разрешить")) { Task { await p.requestMic() } }
             }
-            row(L("Запись системного аудио"),
-                p.systemAudio == .denied && appName != nil
-                    ? L("Включи %@ в разделе «Только запись системного аудио»", appName ?? "")
-                    : SystemAudioCopy.detail(p), ok: p.systemAudio == .granted) {
+            row(L("Запись системного аудио"), SystemAudioCopy.detail(p), ok: p.systemAudio == .granted) {
                 if p.checkingSystemAudio {
                     ProgressView().controlSize(.small)
                 } else {

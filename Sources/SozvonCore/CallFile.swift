@@ -13,13 +13,6 @@ public struct AudioTimes: Equatable, Sendable {
         self.systemSeconds = systemSeconds
     }
 
-    public var dictionary: [String: Double] {
-        var d: [String: Double] = [:]
-        if let micStart { d["mic_start"] = micStart; d["mic_seconds"] = micSeconds }
-        if let systemStart { d["system_start"] = systemStart; d["system_seconds"] = systemSeconds }
-        return d
-    }
-
     public init(_ d: [String: Any]) {
         micStart = d["mic_start"] as? Double
         systemStart = d["system_start"] as? Double
@@ -29,7 +22,6 @@ public struct AudioTimes: Equatable, Sendable {
 
     public var duration: Double { max(micSeconds, systemSeconds) }
 }
-
 
 public enum CallFile {
     public static let name = "call.json"

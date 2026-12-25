@@ -4,21 +4,14 @@ import SozvonCore
 
 @MainActor
 enum CalendarPrefill {
-    static let key = "calendarPrefill"
     private static let store = EKEventStore()
 
-    static var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-
-    static var denied: Bool {
-        let s = EKEventStore.authorizationStatus(for: .event)
-        return s == .denied || s == .restricted
+    private static var enabled: Bool {
+        UserDefaults.standard.object(forKey: "calendarPrefill") as? Bool ?? true
     }
 
     /// Ask for access if it was never asked. Returns whether events can be read.
-    static func requestAccess() async -> Bool {
+    private static func requestAccess() async -> Bool {
         switch EKEventStore.authorizationStatus(for: .event) {
         case .fullAccess: return true
         case .notDetermined: return (try? await store.requestFullAccessToEvents()) ?? false
@@ -32,15 +25,14 @@ enum CalendarPrefill {
         return event(at: date)
     }
 
-    static func event(at date: Date) -> CalendarEvent? {
+    private static func event(at date: Date) -> CalendarEvent? {
         let predicate = store.predicateForEvents(withStart: date.addingTimeInterval(-8 * 3600),
                                                  end: date.addingTimeInterval(3600), calendars: nil)
         let events = store.events(matching: predicate).compactMap { e -> CalendarEvent? in
             guard e.status != .canceled,
                   e.attendees?.first(where: \.isCurrentUser)?.participantStatus != .declined else { return nil }
             let attendees = (e.attendees ?? []).map { a in
-                CalendarEvent.Attendee(name: a.name ?? "", email: a.url.absoluteString.replacingOccurrences(of: "mailto:", with: ""),
-                                       isMe: a.isCurrentUser)
+                CalendarEvent.Attendee(name: a.name ?? "", isMe: a.isCurrentUser)
             }
             return CalendarEvent(title: e.title ?? "", start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
                                  attendees: attendees,

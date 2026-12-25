@@ -4,7 +4,7 @@
 
 Проверены оба пути сохранения, отказы источников и записи файла, отмена, повтор, поздний callback и раздельные буферы гарнитуры. [Тесты рекордера](../../../Tests/SozvonTests/RecorderTests.swift). Исключение собственного процесса проверено по коду, не на слух. Отметки ниже — по коду и автоматическим проверкам; [аппаратная приёмка](05-acceptance.md) отдельно.
 
-**Задача.** В [Recorder](../../../Sources/Sozvon/Recorder.swift) заменить микрофонный поток на AC01, сохранить `SystemTap` единственным источником системного звука. Убрать зависимость от `SCShareableContent`, дисплея, экранных кадров и резервных `SCStream` при старте и повторном подключении. Согласовать результат старта с [RecordingController](../../../Sources/Sozvon/RecordingController.swift) и тестом в [SetupView](../../../Sources/Sozvon/SetupView.swift).
+**Задача.** В [Recorder](../../../Sources/Sozvon/Recorder.swift) заменить микрофонный поток на AC01, сохранить `SystemTap` единственным источником системного звука. Убрать зависимость от `SCShareableContent`, дисплея, экранных кадров и резервных `SCStream` при старте и повторном подключении. Согласовать результат старта с [RecordingController](../../../Sources/Sozvon/RecordingController.swift) и [тестом звука](../../../Tests/SozvonTests/CaptureClockTests.swift).
 
 ## Приёмка
 

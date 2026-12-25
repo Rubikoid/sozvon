@@ -115,17 +115,6 @@ struct SZWSpinner: View {
     }
 }
 
-/// A green filled circle with a check (capsule "saved", a saved voice in the call card).
-struct SZWCheckDot: View {
-    var size: CGFloat = 14
-    var body: some View {
-        Image(systemName: "checkmark.circle.fill")
-            .symbolRenderingMode(.palette)
-            .foregroundStyle(SZ.chkink, SZ.green)
-            .font(.system(size: size, weight: .semibold))
-    }
-}
-
 // MARK: - Color dot
 
 /// A project's color dot. In lists it is a plain circle; in menus (NSMenu draws images, not views) it is a

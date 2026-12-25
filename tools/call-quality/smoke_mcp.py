@@ -47,7 +47,7 @@ def main(binary, data, library, seed_binary=None):
         file.write(secrets.token_hex(32))
     token = token_path.read_text()
     with socket.socket() as reserved:
-        # The real Library.app may be open on 47817 while this smoke runs.
+        # Sozvon.app may be open on 47817 while this smoke runs.
         reserved.bind(("127.0.0.1", 0))
         port = reserved.getsockname()[1]
         server_env = {**env, "SOZVON_MCP_TOKEN": token, "SOZVON_MCP_PORT": str(port)}

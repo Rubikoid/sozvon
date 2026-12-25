@@ -43,7 +43,7 @@ public struct TrackOffsets: Equatable, Sendable {
         system = (a.systemStart ?? t0) - t0
     }
 
-    /// From call.json `audio`, otherwise meta.json (old calls), like the engine's calls.audio_meta.
+    /// Import timing from call.json `audio`, falling back to meta.json for older recordings.
     public static func times(of dir: URL) -> AudioTimes {
         if let a = CallFile.read(dir)["audio"] as? [String: Any], !a.isEmpty { return AudioTimes(a) }
         if let d = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),

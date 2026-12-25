@@ -43,7 +43,6 @@ enum SZ {
     static let edge = dynamic(0xffffffcc, 0xffffff14, name: "edge")              // --edge (edge-highlight)
     static let accent = dynamic(0x0a7affff, 0x3d9bffff, name: "accent")          // --accent
     static let accentRow = dynamic(0x0a7aff1f, 0x3d9bff24, name: "accentRow")    // --accent-row
-    static let green = dynamic(0x2db24fff, 0x34d15bff, name: "green")            // --green
     static let orange = dynamic(0xe8780fff, 0xff9f3aff, name: "orange")          // --orange
     static let red = dynamic(0xff383cff, 0xff4a4eff, name: "red")                // --red
     static let voiceDelete = dynamic(0xb32224ff, 0xff948bff, name: "voiceDelete")
@@ -52,7 +51,6 @@ enum SZ {
     static let yellow = dynamic(0xf5b800ff, 0xffd60aff, name: "yellow")          // --yellow
     static let starRow = dynamic(0xf5b80014, 0xffd60a14, name: "starRow")        // --star-row
     static let textBg = dynamic(0xffffffff, 0x141416ff, name: "textBg")          // --text-bg
-    static let chkink = dynamic(0xffffffff, 0x141416ff, name: "chkink")          // --chkink
     /// "Ждёт описания" pill: ink and fill (.pend).
     static let pendInk = dynamic(0xc9640aff, 0xff9f3aff, name: "pendInk")        // .pend color
     static let pendBg = dynamic(0xe8780f24, 0xff9f3a26, name: "pendBg")          // .pend background

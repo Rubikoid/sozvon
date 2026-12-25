@@ -1,13 +1,12 @@
 [project]
 name = "sozvon-engine"
 version = "0.1.0"
-description = "Sozvon: local call transcription engine (mlx-whisper + pyannote)"
+description = "Sozvon: local inference (Whisper, GigaAM and pyannote) and MCP transport"
 requires-python = ">=3.12"
 dependencies = [
     "gigaam-mlx",
-    "hf-transfer>=0.1.9",
     "imageio-ffmpeg>=0.6.0",
-    "mcp[cli]>=1.28.1,<2",
+    "mcp>=1.28.1,<2",
     "mlx-whisper>=0.4.3",
     "pyannote.audio>=3.3.2",
     "python-dotenv>=1.0.1",

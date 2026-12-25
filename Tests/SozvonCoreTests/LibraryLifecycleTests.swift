@@ -1226,9 +1226,11 @@ final class LibraryLifecycleTests: XCTestCase {
         let previous = library.root.appendingPathComponent("old-pair")
         try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
         let start = Date(timeIntervalSince1970: 42)
-        let audio = AudioTimes(micStart: 90.6, systemStart: 90, micSeconds: 8, systemSeconds: 10)
-        let metadata: [String: Any] = ["created_at": ISO8601DateFormatter().string(from: start),
-                                       "audio": audio.dictionary, "topic": "Legacy metadata"]
+        let metadata: [String: Any] = [
+            "created_at": ISO8601DateFormatter().string(from: start),
+            "audio": ["mic_start": 90.6, "system_start": 90, "mic_seconds": 8, "system_seconds": 10],
+            "topic": "Legacy metadata",
+        ]
         try JSONSerialization.data(withJSONObject: metadata).write(to: previous.appendingPathComponent("call.json"))
         let legacyText = previous.appendingPathComponent("transcript.txt")
         try Data("Existing legacy text".utf8).write(to: legacyText)

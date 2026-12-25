@@ -1,4 +1,4 @@
-"""Corporate networks: the system certificate store, and network keys from .env (docs/CORPORATE.md)."""
+"""Corporate networks: the system certificate store and network keys from .env."""
 import os
 import platform
 import shutil

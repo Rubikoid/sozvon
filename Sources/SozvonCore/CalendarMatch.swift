@@ -1,4 +1,4 @@
-// Calendar event for a recording: its title, attendees and project fill the "What was the call about?" form.
+// A matching event suggests the call topic, project and speaker names.
 // Pure matching; the app reads the events with EventKit (CalendarPrefill.swift).
 
 import Foundation
@@ -6,11 +6,9 @@ import Foundation
 public struct CalendarEvent: Equatable, Sendable {
     public struct Attendee: Equatable, Sendable {
         public var name: String
-        public var email: String
         public var isMe: Bool
-        public init(name: String, email: String = "", isMe: Bool = false) {
+        public init(name: String, isMe: Bool = false) {
             self.name = name
-            self.email = email
             self.isMe = isMe
         }
     }

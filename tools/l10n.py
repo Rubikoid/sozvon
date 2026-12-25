@@ -3,7 +3,6 @@
 
   tools/l10n.py check   every Russian string in Sources/**/*.swift goes through L("…") and is translated in en.lproj
   tools/l10n.py keys    print all L("…") keys
-  tools/l10n.py wrap    wrap bare Russian literals in L("…") (one-time migration)
 
 Rule: every user-facing string is written in Russian inside L("…"), with %@ instead of
 interpolation. Translations live in Sources/Sozvon/Resources/en.lproj/Localizable.strings
@@ -29,7 +28,7 @@ def literals(line):
             j = i + 1
             while j < n and line[j] != '"':
                 j += 2 if line[j] == "\\" else 1
-            out.append((i, j + 1, line[i + 1:j]))
+            out.append((i, line[i + 1:j]))
             i = j + 1
             continue
         i += 1
@@ -48,9 +47,9 @@ def scan():
                 continue
             if ignore or line.rstrip().endswith("// l10n-ignore"):
                 continue
-            for s, e, c in literals(line):
+            for s, c in literals(line):
                 if CYR.search(c):
-                    yield f, no, line, s, e, c
+                    yield f, no, line, s, c
 
 
 def load_en():
@@ -62,25 +61,10 @@ def load_en():
 
 
 def main(cmd):
-    if cmd == "wrap":
-        files = {}
-        for f, no, line, s, e, c in scan():
-            if line[max(0, s - 2):s] == "L(":
-                continue
-            if "\\(" in c:
-                print(f"interpolation, fix it by hand: {f.relative_to(SOURCES)}:{no}: {c}")
-                continue
-            files.setdefault(f, []).append((no, s, e))
-        for f, items in files.items():
-            lines = f.read_text().splitlines()
-            for no, s, e in sorted(items, key=lambda x: (x[0], -x[1])):
-                l = lines[no - 1]
-                lines[no - 1] = l[:s] + "L(" + l[s:e] + ")" + l[e:]
-            f.write_text("\n".join(lines) + "\n")
-            print(f"{f.relative_to(SOURCES)}: wrapped {len(items)}")
-        return 0
+    if cmd not in ("check", "keys"):
+        sys.exit("Usage: tools/l10n.py [check|keys]")
     keys, bad = [], []
-    for f, no, line, s, e, c in scan():
+    for f, no, line, s, c in scan():
         if line[max(0, s - 2):s] != "L(":
             bad.append(f"{f.relative_to(SOURCES)}:{no}: string without L(): \"{c}\"")
         elif "\\(" in c:

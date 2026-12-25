@@ -4,7 +4,7 @@ import os
 from . import config, paths
 
 
-# Network keys a corporate network may need (docs/CORPORATE.md). An app opened from Finder
+# Network keys a corporate network may need. An app opened from Finder
 # does not see the shell environment, so they can also be written into .env in the data folder.
 NETWORK_KEYS = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HF_ENDPOINT",
                 "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SOZVON_SYSTEM_CERTS")
@@ -45,6 +45,6 @@ def prepare(offline: bool = True) -> None:
         os.environ.setdefault("HF_HUB_CACHE", str(cache))
     threads = config.load().threads
     if threads:
-        # "Stay out of the way": before importing numpy, torch and onnxruntime, or thread pools already exist.
+        # Set these before numpy and torch create their thread pools.
         for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
             os.environ.setdefault(var, str(threads))

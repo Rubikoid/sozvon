@@ -149,8 +149,7 @@ public struct SilenceWatch: Sendable, Equatable {
 }
 
 /// The microphone works but the user is very quiet (a low input volume, the Mac far away): after `after` seconds
-/// of recording with no level above `loud`, say so once. A quiet track is raised before recognition anyway
-/// (engine tracks.boost), but the source sound is better fixed during the call.
+/// of recording with no level above `loud`, say so once.
 public struct QuietMicWatch: Sendable, Equatable {
     /// Meter level (0...1 on -50...0 dB) that normal speech reaches: about -40 dB.
     public static let loud: Float = 0.2

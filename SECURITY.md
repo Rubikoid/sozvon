@@ -2,11 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please report it privately: open [a new security advisory](https://github.com/Able1991/sozvon/security/advisories/new) (the Security tab of the repository, Report a vulnerability). Do not open a public issue for it.
-
-Say what you found, how to reproduce it and which version of Sozvon you used. You will get an answer within a few days. Once a fix is released, the advisory is published with credit to you, unless you prefer otherwise.
-
-Only the latest release gets fixes.
+Report vulnerabilities privately to the maintainer of the build you used.
+Include the version or commit and steps to reproduce with synthetic data.
+Do not post recordings, transcripts, logs or credentials in public issues.
 
 ## In scope
 

@@ -1,9 +1,9 @@
-# Gitleaks: the default rules, plus two allowances.
+# The security workflow scans the full history, including the removed site and tests.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Cloudflare Web Analytics beacon token: public by design, it ships in every page's HTML. Made-up keys in the log scrubber's test"
-paths = ['''Tests/SozvonCoreTests/DiagnosticsTests\.swift''']
+description = "Upstream public analytics beacon and synthetic log scrubber fixtures"
+paths = ['''^Tests/SozvonCoreTests/DiagnosticsTests\.swift$''']
 regexTarget = "line"
 regexes = ['''data-cf-beacon='\{"token": "[0-9a-f]{32}"\}''']

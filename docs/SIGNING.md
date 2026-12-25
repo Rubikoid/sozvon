@@ -1,9 +1,7 @@
 # Signing and notarizing Sozvon
 
-Without a Developer ID signature, macOS says it "cannot verify the developer" on first launch
-(workaround: right-click → Open) and resets the microphone and screen recording permissions
-on every update. With signing and notarization the DMG opens with a double click and permissions
-survive updates.
+Local builds use the Apple Development identity in `tools/signing.sh` by default.
+For distribution, use a Developer ID Application certificate and notarize the DMG.
 
 ## 0. Prerequisites
 
@@ -49,8 +47,8 @@ pass `--apple-id`, `--team-id`, `--password` to `notarytool store-credentials`.)
 xcrun notarytool store-credentials sozvon \
   --key ~/Downloads/AuthKey_XXXXXXXXXX.p8 --key-id XXXXXXXXXX --issuer xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
-# build: build.sh finds the Developer ID in the keychain, signs, notarizes and staples the ticket
-NOTARY_PROFILE=sozvon ./build.sh dmg
+# build: use the name printed by security find-identity
+SIGN_ID="Developer ID Application: <Team> (<TEAMID>)" NOTARY_PROFILE=sozvon ./build.sh dmg
 
 # check
 spctl -a -vvv -t install build/Sozvon.dmg      # expected: accepted, source=Notarized Developer ID
@@ -70,13 +68,13 @@ gh secret set NOTARY_KEY_P8             --body "$(base64 -i ~/Downloads/AuthKey_
 gh secret set NOTARY_KEY_ID             --body "XXXXXXXXXX"
 gh secret set NOTARY_ISSUER_ID          --body "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 ```
-3. Release a version:
+3. Set `VERSION` to an unused version number (without the `v` prefix), then tag the release:
 ```bash
-git tag v0.1.1 && git push origin v0.1.1
+git tag "v${VERSION:?Set VERSION first}" && git push origin "v$VERSION"
 ```
 GitHub Actions (`.github/workflows/release.yml`) runs the tests, signs, notarizes and uploads
-`Sozvon-0.1.1.dmg` to Releases. Without the secrets the release still builds, but unsigned and marked
-as a pre-release.
+`Sozvon.dmg` and `Sozvon.dmg.sha256` to Releases. Without the certificate the workflow
+uses an ad-hoc signature and marks the release as a pre-release.
 
 ## 5. Notes
 

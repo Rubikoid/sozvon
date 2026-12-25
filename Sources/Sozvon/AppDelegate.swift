@@ -101,10 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FloatingPanel.enabled = false
             self?.stateChanged()
         }
-        recording.onSaved = { [weak self] session in
-            self?.recording.dismissSaved(session.dir)
-            self?.calls?.reload()
-        }
+        recording.onSaved = { [weak model] in model?.reload() }
         recording.onLibrarySaveFailure = { [weak self] dir, error in
             // The write failed; the closed audio files are still in the recording directory.
             let alert = NSAlert(error: error)
@@ -134,7 +131,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.isCapturing { panel.model.state = .recording }
         else if state.isStarting { panel.model.state = .starting }
         else if calls?.pipeline.isBusy == true { panel.model.state = .processing }
-        else if case .saved = state { panel.model.state = .saved }
         else { panel.model.state = .idle }
         panel.model.elapsed = state.session?.elapsed() ?? "0:00"
         importantKey.setActive(state.isRecording)

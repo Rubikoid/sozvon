@@ -31,7 +31,7 @@ struct LibrarySettingsView: View {
                     Toggle(L("Предупреждать о тишине"), isOn: $silenceAlerts)
                     Toggle(L("Звук при старте и остановке записи"), isOn: $sounds)
                 }
-                PermissionsSection(appName: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Sozvon")
+                PermissionsSection()
                 Section(L("Голоса")) {
                     LabeledContent(L("Голосовые эталоны")) {
                         Button(L("Голоса…"), action: onShowVoices)

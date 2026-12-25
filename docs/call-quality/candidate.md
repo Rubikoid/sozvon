@@ -5,7 +5,7 @@ Both GigaAM v4 MLX and Whisper large-v3 passed the
 on four fixtures with two repeats each. Correct words in difficult cases rose
 from **5/13 to 9/13** for GigaAM and **5/13 to 10/13** for Whisper. These are
 synthetic calls; opening the app and recording both tracks on a Mac is a
-separate acceptance check. The ordinary app remains the default.
+separate acceptance check.
 
 The optimized, signed SQLite build reproduced all 16 reports using
 its embedded engine. The frozen and current bundle's Mach-O and worker

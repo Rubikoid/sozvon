@@ -1,8 +1,7 @@
 // Recording state: a single state machine instead of a set of flags.
 //
-//   idle ──begin──▶ starting ──started──▶ recording ──stop──▶ stopping ──finalized──▶ saved ──dismiss──▶ idle
-//                      │                                                                │
-//                      └──failed──▶ idle                     saved ──begin──▶ starting ─┘ (new recording while the prompt is open)
+//   idle ──begin──▶ starting ──started──▶ recording ──stop──▶ stopping ──finalized──▶ idle
+//                      └──failed──▶ idle
 
 import Foundation
 
@@ -29,20 +28,11 @@ public enum RecordingState: Sendable {
     case recording(RecordingSession)
     /// Capture is stopping and files are being closed. App quit and capture failure wait on this task.
     case stopping(RecordingSession, finalize: Task<Void, Never>)
-    /// Recording saved, waiting for the "what was the call about" answer.
-    case saved(dir: URL)
 
+    public var canBegin: Bool { if case .idle = self { return true } else { return false } }
     public var isRecording: Bool { if case .recording = self { return true } else { return false } }
     public var isStarting: Bool { if case .starting = self { return true } else { return false } }
     public var isStopping: Bool { if case .stopping = self { return true } else { return false } }
-
-    /// A new recording can start (from idle and from saved, like `RecordingMachine.begin`).
-    public var canBegin: Bool {
-        switch self {
-        case .idle, .saved: return true
-        default: return false
-        }
-    }
 
     /// Recording is running or not yet finalized on disk.
     public var isCapturing: Bool { isRecording || isStopping }
@@ -54,28 +44,9 @@ public enum RecordingState: Sendable {
         }
     }
 
-    public var dir: URL? {
-        switch self {
-        case .idle: return nil
-        case .starting(let d), .saved(let d): return d
-        case .recording(let s), .stopping(let s, _): return s.dir
-        }
-    }
-
     public var finalizeTask: Task<Void, Never>? {
         if case .stopping(_, let t) = self { return t }
         return nil
-    }
-
-    /// Short state name (for logs and tests).
-    public var name: String {
-        switch self {
-        case .idle: return "idle"
-        case .starting: return "starting"
-        case .recording: return "recording"
-        case .stopping: return "stopping"
-        case .saved: return "saved"
-        }
     }
 }
 
@@ -85,14 +56,11 @@ public struct RecordingMachine: Sendable {
 
     public init() {}
 
-    /// Begin starting a recording into a folder. Allowed from idle
-    /// and from saved (the previous call's prompt is still open).
     @discardableResult
     public mutating func begin(_ dir: URL) -> Bool {
-        switch state {
-        case .idle, .saved: state = .starting(dir: dir); return true
-        default: return false
-        }
+        guard state.canBegin else { return false }
+        state = .starting(dir: dir)
+        return true
     }
 
     /// Capture started.
@@ -119,18 +87,10 @@ public struct RecordingMachine: Sendable {
         return s
     }
 
-    /// Files closed; a failed catalogue write must not announce a saved call.
+    /// Release the recorder whether or not the catalogue write succeeded.
     @discardableResult
-    public mutating func finalized(saved: Bool = true) -> Bool {
-        guard case .stopping(let s, _) = state else { return false }
-        state = saved ? .saved(dir: s.dir) : .idle
-        return true
-    }
-
-    /// The call prompt was answered (or declined). If a new recording has already started, change nothing.
-    @discardableResult
-    public mutating func dismissSaved(_ dir: URL) -> Bool {
-        guard case .saved(let d) = state, d == dir else { return false }
+    public mutating func finalized() -> Bool {
+        guard state.isStopping else { return false }
         state = .idle
         return true
     }

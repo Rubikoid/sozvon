@@ -40,7 +40,7 @@ enum SystemAudioPermission {
 
 }
 
-/// The permissions for the two independent audio sources, refreshed by Setup and Settings.
+/// The permissions for the two independent audio sources in Settings.
 @MainActor
 final class RecordingPermissions: ObservableObject {
     @Published private(set) var mic = Permissions.mic
@@ -48,8 +48,6 @@ final class RecordingPermissions: ObservableObject {
     @Published private(set) var checkingSystemAudio = false
     @Published private(set) var systemAudioAsked = false
     @Published private(set) var systemAudioError: String?
-
-    var canCheck: Bool { mic && systemAudio != .denied }
 
     func refresh() {
         if mic != Permissions.mic { mic = Permissions.mic }
@@ -89,7 +87,7 @@ final class RecordingPermissions: ObservableObject {
     }
 }
 
-/// What the setup assistant and Settings say about system audio recording.
+/// System audio permission in Settings.
 @MainActor
 enum SystemAudioCopy {
     static func detail(_ p: RecordingPermissions) -> String {

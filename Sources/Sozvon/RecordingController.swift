@@ -28,7 +28,7 @@ final class RecordingController {
 
     /// State changed: redraw the menu and panel.
     var onChange: () -> Void = {}
-    var onSaved: (RecordingSession) -> Void = { _ in }
+    var onSaved: () -> Void = {}
     var onLibrarySaveFailure: (URL, Error) -> Void = { _, _ in }
     private let library: CallLibrary
 
@@ -78,7 +78,7 @@ final class RecordingController {
             } catch {
                 guard !Task.isCancelled else { return }
                 startTask = nil
-                // Failed to start: don't leave our empty folder behind, it would look like a recording in "Calls".
+                // No call was saved. Remove the capture directory if it is still empty.
                 _ = rmdir(dir.path)
                 machine.startFailed()
                 onChange()
@@ -116,10 +116,6 @@ final class RecordingController {
         Sounds.play(.mark)
     }
 
-    func dismissSaved(_ dir: URL) {
-        if machine.dismissSaved(dir) { onChange() }
-    }
-
     /// App quit waits for a running recording to finalize, not for an unanswered permission prompt.
     func finalizeForTermination() -> Task<Void, Never>? {
         if let t = state.finalizeTask { return t }
@@ -148,17 +144,15 @@ final class RecordingController {
         guard state.isRecording else { return nil }
         stopLevelTimer()
         // The task won't start until we yield the main thread, so the machine is already in stopping.
-        let finalize = Task { @MainActor in
-            if let session = await self.finalize(), announce { self.onSaved(session) }
-        }
+        let finalize = Task { await self.finalize(announce: announce) }
         guard machine.stop(finalize: finalize) != nil else { return nil }
         onChange()
         return finalize
     }
 
     /// Close the files (an m4a without an index can't be read) before committing the catalogue entry.
-    private func finalize() async -> RecordingSession? {
-        guard let session = state.session else { return nil }
+    private func finalize(announce: Bool) async {
+        guard let session = state.session else { return }
         let result = await recorder.stop()
         let audio = result.audio
         let dir = session.dir
@@ -175,9 +169,9 @@ final class RecordingController {
         guard audio.micSeconds > 0 || audio.systemSeconds > 0 else {
             marks = []
             _ = rmdir(dir.path)
-            machine.finalized(saved: false)
+            machine.finalized()
             onChange()
-            return nil
+            return
         }
         let offsets = CallMarks.offsets(marks, audio: audio)
         marks = []
@@ -185,14 +179,14 @@ final class RecordingController {
             try library.saveStopped(session.capture, startedAt: session.startedAt, audio: audio,
                                     marks: offsets, captureIncomplete: result.incomplete)
         } catch {
-            machine.finalized(saved: false)
+            machine.finalized()
             onChange()
             onLibrarySaveFailure(dir, error)
-            return nil
+            return
         }
         machine.finalized()
         onChange()
-        return session
+        if announce { onSaved() }
     }
 
     private func showStartFailure(_ error: Error) {

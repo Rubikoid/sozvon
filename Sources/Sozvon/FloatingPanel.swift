@@ -10,14 +10,9 @@ import SwiftUI
 
 @MainActor
 final class PanelModel: ObservableObject {
-    enum State { case idle, starting, recording, saved, processing }
+    enum State { case idle, starting, recording, processing }
     @Published var state: State = .idle
-    @Published var elapsed = "0:00" {
-        // Remember the length while recording: after the stop the session (and its clock) is gone.
-        didSet { if state == .recording, elapsed != "0:00" { recordedElapsed = elapsed } }
-    }
-    /// The last recording's length ("12:37"), for "Recorded · 13 min".
-    @Published private(set) var recordedElapsed: String?
+    @Published var elapsed = "0:00"
     /// A source can't be heard (RecordingController decides when): the capsule shows it instead of the waveform.
     enum Warning: Equatable {
         case mic(seconds: Int)
@@ -48,15 +43,6 @@ final class PanelModel: ObservableObject {
     var onHide: () -> Void = {}
 
     struct Level: Equatable, Sendable { var mic: Float; var sys: Float }
-
-    /// Whole minutes of the last recording (at least 1), nil when not known.
-    var recordedMinutes: Int? {
-        guard let e = recordedElapsed else { return nil }
-        let parts = e.split(separator: ":").compactMap { Int($0) }
-        guard parts.count >= 2 else { return nil }
-        let seconds = parts.reduce(0) { $0 * 60 + $1 }
-        return max(1, Int((Double(seconds) / 60).rounded()))
-    }
 
     /// Reset the waveform and warnings (recording ended).
     func resetLevels() {
@@ -109,8 +95,8 @@ struct StopButton: View {
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
-        .help(L("Остановить и расшифровать"))
-        .accessibilityLabel(L("Остановить и расшифровать"))
+        .help(L("Остановить запись"))
+        .accessibilityLabel(L("Остановить запись"))
     }
 }
 
@@ -187,12 +173,6 @@ struct PanelView: View {
         return "speaker.slash.fill"
     }
 
-    /// "Recorded · 22 min": the length of the recording that just ended, when known.
-    private var savedText: String {
-        guard let minutes = m.recordedMinutes else { return L("Записано") }
-        return L("Записано · %@ мин", minutes)
-    }
-
     var body: some View {
         HStack(spacing: 12) {
             content
@@ -259,17 +239,6 @@ struct PanelView: View {
             }
             MarkButton(count: m.marks, lit: m.justMarked, action: { m.click(m.onMark) })
             StopButton(action: { m.click(m.onStop) })
-        case .saved:
-            // Between stopping and the "transcribe or not" decision: a calm confirmation.
-            SZWCheckDot(size: 14)
-                .accessibilityHidden(true)
-                .padding(.leading, 4)
-                .transition(.opacity)
-            Text(savedText)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(SZ.label)
-                .padding(.trailing, 6)
-                .transition(.opacity)
         case .starting:
             // Between the click and the first audio (permissions and opening the devices).
             SZWSpinner().padding(.leading, 4)

@@ -1,6 +1,5 @@
 # Security checks: secrets (Gitleaks), dangerous patterns and backdoors (Semgrep),
 # deep code analysis (CodeQL: Python, Swift, the workflows themselves).
-# Any critical finding fails the check and turns the README badge red.
 name: Security
 
 on:

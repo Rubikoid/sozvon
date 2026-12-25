@@ -12,10 +12,10 @@ final class RecordingMachineTests: XCTestCase {
 
     func testHappyPath() async {
         var m = RecordingMachine()
-        XCTAssertEqual(m.state.name, "idle")
+        XCTAssertTrue(m.state.canBegin)
         XCTAssertTrue(m.begin(dir))
-        XCTAssertEqual(m.state.name, "starting")
-        XCTAssertEqual(m.state.dir, dir)
+        guard case .starting(let target) = m.state else { return XCTFail("expected starting") }
+        XCTAssertEqual(target, dir)
         XCTAssertTrue(m.started(session()))
         XCTAssertTrue(m.state.isRecording)
         let task = Task<Void, Never> {}
@@ -25,9 +25,8 @@ final class RecordingMachineTests: XCTestCase {
         XCTAssertNotNil(m.state.finalizeTask, "the finishing task can be awaited (quit, failure)")
         await m.state.finalizeTask?.value
         XCTAssertTrue(m.finalized())
-        XCTAssertEqual(m.state.name, "saved")
-        XCTAssertTrue(m.dismissSaved(dir))
-        XCTAssertEqual(m.state.name, "idle")
+        guard case .idle = m.state else { return XCTFail("finalization must not wait for a call description") }
+        XCTAssertNil(m.state.finalizeTask)
     }
 
     func testDoubleStartRejected() {
@@ -38,15 +37,16 @@ final class RecordingMachineTests: XCTestCase {
         XCTAssertFalse(m.begin(other), "no new recording starts during a recording")
     }
 
-    func testFailedCatalogueWriteReturnsToIdleWithoutAnnouncingSaved() {
+    func testNextRecordingWaitsForFinalizationOnly() {
         var machine = RecordingMachine()
         XCTAssertTrue(machine.begin(dir))
         XCTAssertTrue(machine.started(session()))
         XCTAssertNotNil(machine.stop(finalize: Task {}))
-        XCTAssertTrue(machine.finalized(saved: false))
-        XCTAssertEqual(machine.state.name, "idle")
-        XCTAssertFalse(machine.dismissSaved(dir))
+        XCTAssertFalse(machine.begin(other))
+        XCTAssertTrue(machine.finalized())
         XCTAssertTrue(machine.begin(other))
+        XCTAssertFalse(machine.finalized(), "a second completion must not reset the new recording")
+        XCTAssertTrue(machine.state.isStarting)
     }
 
     func testStartFailed() {
@@ -54,7 +54,7 @@ final class RecordingMachineTests: XCTestCase {
         XCTAssertFalse(m.startFailed())
         m.begin(dir)
         XCTAssertTrue(m.startFailed())
-        XCTAssertEqual(m.state.name, "idle")
+        XCTAssertTrue(m.state.canBegin)
     }
 
     func testStartedForWrongDirRejected() {
@@ -68,23 +68,11 @@ final class RecordingMachineTests: XCTestCase {
         var m = RecordingMachine()
         XCTAssertNil(m.stop(finalize: Task {}), "nothing to stop")
         XCTAssertFalse(m.finalized())
-        XCTAssertFalse(m.dismissSaved(dir))
         m.begin(dir)
         XCTAssertNil(m.stop(finalize: Task {}), "the start has not finished yet")
         m.started(session())
         m.stop(finalize: Task {})
         XCTAssertNil(m.stop(finalize: Task {}), "a second stop while stopping")
-    }
-
-    func testNewRecordingWhileSavedQuestionOpen() {
-        var m = RecordingMachine()
-        m.begin(dir)
-        m.started(session())
-        m.stop(finalize: Task {})
-        m.finalized()
-        XCTAssertTrue(m.begin(other), "a new recording can start while the call question is pending")
-        XCTAssertFalse(m.dismissSaved(dir), "an answer to the old question does not reset the new recording")
-        XCTAssertTrue(m.state.isStarting)
     }
 
     func testElapsed() {
